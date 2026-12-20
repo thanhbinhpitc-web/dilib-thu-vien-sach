@@ -42,8 +42,8 @@ HEADERS = {
 def _extract_drive_id(url: str) -> str:
     if not url:
         return ""
-    m = re.search(r"/file/d/([A-Za-z0-9_-]{15,})", url)
-    if m:
+    m = re.search(r"/(?:file/(?:u/\d+/)?d|d)/([A-Za-z0-9_-]{15,})", url)
+    if m and ("drive.google.com" in url.lower() or "docs.google.com/file/" in url.lower()):
         return m.group(1)
     m = re.search(r"[?&]id=([A-Za-z0-9_-]{15,})", url)
     return m.group(1) if m else ""
@@ -253,13 +253,16 @@ def _search_web_fallback_urls(book: dict[str, Any], opener: Any) -> list[str]:
 def _build_candidate_urls(book: dict[str, Any], opener: Any) -> list[str]:
     """Tạo danh sách URL dự phòng cho cả file thường và file bị chặn tải/xem."""
     candidates: list[str] = []
-    drive_id = book.get("drive_id") or _extract_drive_id(book.get("drive_url", ""))
+    drive_id = book.get("drive_id") or _extract_drive_id(book.get("drive_url", "")) or _extract_drive_id(book.get("download_url", ""))
     raw_drive_url = book.get("drive_url", "")
-    if raw_drive_url and ("drive.google.com" not in raw_drive_url or drive_id):
-        candidates.append(raw_drive_url)
+    # Ưu tiên link tải trực tiếp Google Drive trước, chỉ dùng /view làm fallback trích ảnh viewer nếu file bị khóa nút tải
     if drive_id:
         candidates.append(f"https://drive.usercontent.google.com/download?id={drive_id}&export=download&confirm=t")
         candidates.append(f"https://drive.google.com/uc?export=download&id={drive_id}&confirm=t")
+    if raw_drive_url and ("drive.google.com" not in raw_drive_url or drive_id):
+        candidates.append(raw_drive_url)
+    if drive_id:
+        candidates.append(f"https://drive.google.com/file/d/{drive_id}/view")
     if book.get("direct_pdf_url"):
         candidates.append(book["direct_pdf_url"])
     if book.get("download_url"):
@@ -270,7 +273,9 @@ def _build_candidate_urls(book: dict[str, Any], opener: Any) -> list[str]:
     m_hex = re.search(r"/(?:download/(?!epub/)|readbook/)([A-Za-z0-9]+)|/pdf/viewer\.php\?id=([A-Za-z0-9]+)", dl_url)
     hex_id = (m_hex.group(1) or m_hex.group(2)) if m_hex else book.get("hex_id", "")
 
-    # Nếu chưa có link tải trực tiếp/hex_id (ví dụ sách chỉ có nút Đọc Sách, EPUB hoặc Audio), vào trang chi tiết để bóc tách
+    # Nếu chưa có link tải trực tiếp/hex_id (chỉ áp dụng với trang dilib.vn), vào trang chi tiết để bóc tách
+    detail_url = str(book.get("detail_url") or "")
+    is_dilib_detail = bool(detail_url) and "dilib.vn" in detail_url.lower() and not book.get("source_type")
     if (
         not hex_id
         and not drive_id
@@ -278,7 +283,7 @@ def _build_candidate_urls(book: dict[str, Any], opener: Any) -> list[str]:
         and not book.get("epub_download_url")
         and not book.get("epub_drive_url")
         and not book.get("audio_url")
-        and book.get("detail_url")
+        and is_dilib_detail
     ):
         try:
             req_d = urllib.request.Request(book["detail_url"], headers=HEADERS)
@@ -732,10 +737,15 @@ def download_single_pdf(
 
 def extract_gdrive_confirm_url(html_body: str, file_id: str) -> str:
     """Trích xuất URL xác nhận tải từ trang cảnh báo virus của Google Drive."""
-    action_m = re.search(r'action="([^"]+)"', html_body)
+    action_m = re.search(r'action=["\']([^"\']+)["\']', html_body, re.IGNORECASE)
     if action_m:
         action = action_m.group(1).replace("&amp;", "&")
-        inputs = dict(re.findall(r'<input[^>]+name="([^"]+)"[^>]+value="([^"]*)"', html_body))
+        inputs: dict[str, str] = {}
+        for tag in re.findall(r"<input\b[^>]*>", html_body, re.IGNORECASE):
+            nm = re.search(r'name=["\']([^"\']+)["\']', tag, re.IGNORECASE)
+            vm = re.search(r'value=["\']([^"\']*)["\']', tag, re.IGNORECASE)
+            if nm and vm:
+                inputs[nm.group(1)] = vm.group(1)
         if inputs:
             qs = urllib.parse.urlencode(inputs)
             sep = "&" if "?" in action else "?"

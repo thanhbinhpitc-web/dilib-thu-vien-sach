@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Thư Viện PDF Tôn Giáo & Tâm Linh - Kho Link Tải</title>
-  <link rel="stylesheet" href="styles.css?v=20261218g" />
+  <link rel="stylesheet" href="styles.css?v=20261220a" />
 </head>
 <body>
   <header class="hero">
@@ -69,7 +69,7 @@
       <div class="panel-header">
         <div>
           <h2>Thêm Link Tải &amp; Đồng Bộ Về Ổ Drive</h2>
-          <p class="panel-sub">Hỗ trợ link chuyên mục (tự nhận diện toàn bộ số trang) hoặc link 1 cuốn sách lẻ • Tự động đổi tên file theo đúng tên web</p>
+          <p class="panel-sub">Hỗ trợ dilib.vn (chuyên mục / sách lẻ), bảng link Google Docs, Google Sheets, thư mục/file Google Drive &amp; link PDF trực tiếp • Tự động đặt tên file chuẩn</p>
         </div>
         <button id="btnOpenFolder" type="button" class="btn btn-green">Mở nơi lưu trữ</button>
       </div>
@@ -77,12 +77,12 @@
       <form id="crawlForm" class="crawl-form">
         <div class="form-row">
           <div class="form-group flex-url">
-            <label for="inputUrl">Link tải (Chuyên mục / Sách lẻ)</label>
+            <label for="inputUrl">Link tải (dilib.vn / Google Docs / Sheets / Drive)</label>
             <input
               id="inputUrl"
               type="url"
               value="https://dilib.vn/thu-vien/ton-giao-tam-linh/"
-              placeholder="https://dilib.vn/thu-vien/... hoặc https://dilib.vn/...-5504.html"
+              placeholder="https://docs.google.com/document/d/... hoặc https://drive.google.com/... hoặc https://dilib.vn/..."
               required
             />
           </div>
@@ -161,7 +161,57 @@
       </div>
 
       <div class="quick-summary-bar">
-        <span>Nếu bị dừng tải đột ngột, bấm <strong>Tiếp tục tải (file chờ)</strong> để tải tiếp toàn bộ sách đang chờ đợi.</span>
+        <span>Nếu bị dừng tải đột ngột, bấm <strong>Tiếp tục tải (file chờ)</strong> để tải tiếp toàn bộ sách đang chờ đợi. Với link <strong>Google Docs / Sheets / Drive</strong> công khai, chỉ cần dán trực tiếp vào ô Link tải phía trên rồi bấm <strong>Quét Link</strong>.</span>
+      </div>
+    </section>
+
+    <section class="control-panel import-panel" data-section-group="download">
+      <div class="panel-header">
+        <div>
+          <h2>📄 Nhập Từ Bảng Google Docs / Sheets / File (Dùng khi link riêng tư hoặc khóa xuất 403)</h2>
+          <p class="panel-sub">Tự động tách Tên sách + Link Google Drive ẩn sau chữ &quot;Xem ngay&quot; từ bảng copy trực tiếp hoặc file lưu bằng <strong>Ctrl+S</strong> (.html), Word (.docx), Excel (.xlsx), .txt</p>
+        </div>
+        <span id="importDetectBadge" class="import-detect-badge">Sẵn sàng nhận bảng / file</span>
+      </div>
+
+      <div class="import-grid">
+        <div class="import-col">
+          <label for="importPasteBox" class="import-label">Cách 1: Dán trực tiếp bảng từ Google Docs / Sheets hoặc danh sách link</label>
+          <textarea
+            id="importPasteBox"
+            class="import-paste-box"
+            rows="4"
+            placeholder="Bôi đen bảng trong Google Docs/Sheets (Ctrl+A, Ctrl+C) rồi dán vào đây (Ctrl+V) — hệ thống tự giữ nguyên link ẩn sau 'Xem ngay'. Hoặc dán nhiều link (1 link/dòng, có thể ghi: Tên sách | https://drive.google.com/...)"
+          ></textarea>
+        </div>
+
+        <div class="import-col import-file-col">
+          <label for="importFileInput" class="import-label">Cách 2: Tải lên file đã lưu (.html, .docx, .xlsx, .csv, .txt)</label>
+          <label class="import-file-drop" for="importFileInput">
+            <input id="importFileInput" type="file" accept=".html,.htm,.docx,.xlsx,.csv,.txt,.md" hidden />
+            <span class="import-file-btn">📂 Chọn file từ máy tính</span>
+            <span id="importFileName" class="import-file-name">Chưa chọn file nào</span>
+          </label>
+          <p class="import-tip">
+            Mẹo khi Google Docs khóa tải/copy (lỗi 403): mở tài liệu trên trình duyệt, bấm <strong>Ctrl+S</strong> lưu dạng <em>Webpage, HTML Only (.html)</em> rồi chọn file đó ở đây.
+          </p>
+        </div>
+      </div>
+
+      <div class="import-footer">
+        <div class="import-source-meta">
+          <input
+            id="importSourceName"
+            type="text"
+            class="import-name-input"
+            placeholder="Tên nguồn / chuyên đề (tuỳ chọn, VD: 01 Nội khoa)"
+          />
+          <span class="import-dest-hint">Sẽ tải về <strong>Thư mục lưu</strong> và áp dụng các tuỳ chọn ở khung trên.</span>
+        </div>
+        <div class="form-buttons">
+          <button id="btnClearImport" type="button" class="btn btn-outline">Xoá nội dung</button>
+          <button id="btnRunImport" type="button" class="btn btn-primary">📥 Phân Tích &amp; Tải Về Drive</button>
+        </div>
       </div>
     </section>
 
@@ -308,6 +358,6 @@
 
   <script src="books_data.js"></script>
   <script src="saved_links_data.js"></script>
-  <script src="app.js?v=20261218h"></script>
+  <script src="app.js?v=20261220a"></script>
 </body>
 </html>

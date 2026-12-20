@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import glob
 import json
 import os
@@ -26,11 +27,18 @@ from crawler import (
     DEFAULT_CATEGORY_URL,
     DEFAULT_DRIVE_DEST,
     crawl_target,
+    merge_external_books,
     normalize_books_titles,
     resolve_book_links,
     save_outputs,
 )
 from downloader import _extract_drive_id, _has_downloadable_link, download_books, download_single_pdf
+from external_importer import (
+    detect_external_source_type,
+    entries_to_book_records,
+    fetch_external_source_title,
+    parse_imported_content,
+)
 from pdf_compressor import compress_directory
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -160,7 +168,13 @@ def _sanitize_folder_name(name: str) -> str:
 
 
 def _suggest_folder_name_from_url(url: str) -> str:
-    parsed = urllib.parse.urlparse((url or "").strip())
+    clean_url = (url or "").strip()
+    if clean_url and detect_external_source_type(clean_url) is not None:
+        ext_title = fetch_external_source_title(clean_url)
+        cleaned_ext = _sanitize_folder_name(ext_title)
+        if cleaned_ext:
+            return cleaned_ext
+    parsed = urllib.parse.urlparse(clean_url)
     parts = [p for p in parsed.path.split("/") if p]
     slug = ""
     if "thu-vien" in parts:
@@ -173,7 +187,7 @@ def _suggest_folder_name_from_url(url: str) -> str:
     slug = slug.strip().lower()
     if slug in SLUG_TITLE_MAP:
         return SLUG_TITLE_MAP[slug]
-    if slug:
+    if slug and slug not in ("edit", "view", "preview", "pub", "htmlview", "mobilebasic"):
         words = [w for w in re.split(r"[-_]+", slug) if w]
         if words:
             return _sanitize_folder_name(" ".join(w.capitalize() for w in words))
@@ -469,12 +483,19 @@ def _run_pipeline(
             _upsert_saved_link(
                 url=url,
                 drive_dest=drive_dest,
+                label=str(crawl_res.get("source_title") or ""),
                 max_page=crawl_res.get("max_page", 1),
                 total_books=crawl_res.get("total_books", 0),
                 status="done",
             )
             skipped_cnt = crawl_res.get("skipped_downloaded", 0)
             skip_txt = f" • Bỏ qua đã tải: {skipped_cnt}" if skipped_cnt else ""
+            extracted_cnt = crawl_res.get("extracted_count")
+            source_summary = (
+                f"Đã trích xuất {extracted_cnt} tài liệu"
+                if extracted_cnt is not None
+                else f"nhận diện {crawl_res.get('max_page', 1)} trang"
+            )
             _update_state(
                 running=False,
                 phase="done",
@@ -484,7 +505,7 @@ def _run_pipeline(
                 download_error=dl_res.get("error", 0),
                 message=(
                     f"Hoàn tất! Tổng {crawl_res.get('total_books', 0)} sách "
-                    f"(nhận diện {crawl_res.get('max_page', 1)} trang{skip_txt}) • "
+                    f"({source_summary}{skip_txt}) • "
                     f"Tải mới: {dl_res.get('done', 0)} thành công, {dl_res.get('error', 0)} lỗi."
                 ),
             )
@@ -492,19 +513,22 @@ def _run_pipeline(
             _upsert_saved_link(
                 url=url,
                 drive_dest=drive_dest,
+                label=str(crawl_res.get("source_title") or ""),
                 max_page=crawl_res.get("max_page", 1),
                 total_books=crawl_res.get("total_books", 0),
                 status="crawled",
             )
             skipped_cnt = crawl_res.get("skipped_downloaded", 0)
             skip_txt = f" • Bỏ qua đã tải: {skipped_cnt}" if skipped_cnt else ""
+            extracted_cnt = crawl_res.get("extracted_count")
+            if extracted_cnt is not None:
+                msg_done = f"Đã trích xuất xong {extracted_cnt} tài liệu • Tổng kho: {crawl_res.get('total_books', 0)} sách{skip_txt}."
+            else:
+                msg_done = f"Đã quét xong {crawl_res.get('max_page', 1)} trang • Tổng {crawl_res.get('total_books', 0)} sách{skip_txt}."
             _update_state(
                 running=False,
                 phase="done",
-                message=(
-                    f"Đã quét xong {crawl_res.get('max_page', 1)} trang • "
-                    f"Tổng {crawl_res.get('total_books', 0)} sách{skip_txt}."
-                ),
+                message=msg_done,
             )
     except Exception as exc:
         _upsert_saved_link(url=url, drive_dest=drive_dest, status="error")
@@ -567,7 +591,13 @@ def _auto_download_existing_linked_books() -> None:
 
 
 def _reset_stale_book_links(book: dict[str, Any]) -> None:
-    """Xóa các trường link cũ bị lỗi/cũ để resolve_book_links quét lại từ đầu."""
+    """Xóa các trường link cũ bị lỗi/cũ để resolve_book_links quét lại từ đầu (giữ nguyên link nguồn ngoài dilib.vn)."""
+    detail_url = str(book.get("detail_url") or "")
+    is_external = bool(book.get("source_type")) or (bool(detail_url) and "dilib.vn" not in detail_url.lower())
+    if is_external:
+        book.pop("error", None)
+        book["status"] = "pending"
+        return
     for key in (
         "hex_id",
         "download_url",
@@ -974,6 +1004,146 @@ class AppHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "message": "Đã bắt đầu xử lý."})
             return
 
+        if path_only == "/api/import-content":
+            try:
+                body = self._read_json_body()
+            except Exception:
+                self._send_json({"ok": False, "error": "Dữ liệu JSON không hợp lệ"}, HTTPStatus.BAD_REQUEST)
+                return
+
+            mode = str(body.get("mode") or "auto").strip().lower()
+            content = str(body.get("content") or "")
+            file_name = str(body.get("file_name") or "").strip()
+            file_b64 = str(body.get("file_b64") or "").strip()
+            source_url = str(body.get("source_url") or "").strip()
+            source_name = str(body.get("source_name") or "").strip()
+            drive_dest = str(body.get("drive_dest") or STATE.get("drive_dest") or DEFAULT_DRIVE_DEST).strip()
+            auto_download = bool(body.get("auto_download", True))
+            auto_compress = bool(body.get("auto_compress", True))
+            skip_downloaded = bool(body.get("skip_downloaded", True))
+            workers = max(1, min(25, int(body.get("workers") or 25)))
+
+            file_bytes: bytes | None = None
+            if file_b64:
+                try:
+                    if "," in file_b64 and file_b64.startswith("data:"):
+                        file_b64 = file_b64.split(",", 1)[1]
+                    file_bytes = base64.b64decode(file_b64)
+                except Exception as exc:
+                    self._send_json({"ok": False, "error": f"File tải lên không hợp lệ: {exc}"}, HTTPStatus.BAD_REQUEST)
+                    return
+
+            if not content.strip() and not file_bytes:
+                self._send_json(
+                    {"ok": False, "error": "Vui lòng dán bảng/link hoặc chọn file (.html, .docx, .xlsx, .txt) để nhập."},
+                    HTTPStatus.BAD_REQUEST,
+                )
+                return
+
+            try:
+                Path(drive_dest).mkdir(parents=True, exist_ok=True)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"Không thể tạo thư mục lưu '{drive_dest}': {exc}"}, HTTPStatus.BAD_REQUEST)
+                return
+
+            try:
+                parsed_title, entries = parse_imported_content(
+                    mode=mode,
+                    content=content,
+                    file_name=file_name,
+                    file_bytes=file_bytes,
+                    source_url=source_url,
+                )
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"Lỗi phân tích nội dung: {exc}"}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if not entries:
+                self._send_json(
+                    {
+                        "ok": False,
+                        "error": (
+                            "Không tìm thấy link Google Drive / PDF / EPUB nào trong nội dung đã nhập. "
+                            "Lưu ý: nếu copy từ Google Docs bị khóa copy, hãy mở file trên trình duyệt và bấm Ctrl+S lưu file .html rồi tải lên."
+                        ),
+                    },
+                    HTTPStatus.BAD_REQUEST,
+                )
+                return
+
+            final_title = source_name or parsed_title or (Path(file_name).stem if file_name else "Bảng tài liệu")
+            ext_books = entries_to_book_records(
+                entries=entries,
+                source_url=source_url,
+                source_type="imported_table",
+                drive_dest=drive_dest,
+                resolve_titles=True,
+                workers=min(12, workers),
+            )
+            merge_res = merge_external_books(
+                ext_books=ext_books,
+                project_dir=PROJECT_DIR,
+                drive_dest=drive_dest,
+                skip_downloaded=skip_downloaded,
+                source_type="imported_table",
+                source_title=final_title,
+            )
+
+            if source_url.startswith(("http://", "https://")):
+                _upsert_saved_link(
+                    url=source_url,
+                    drive_dest=drive_dest,
+                    label=final_title,
+                    max_page=1,
+                    total_books=merge_res.get("extracted_count", 0),
+                    status="running" if auto_download else "crawled",
+                )
+
+            touched_ids = set(merge_res.get("touched_ids", []))
+            started_download = False
+            if auto_download and touched_ids:
+                with STATE_LOCK:
+                    if not STATE["running"]:
+                        STOP_EVENT.clear()
+                        STATE.update(
+                            {
+                                "running": True,
+                                "phase": "downloading",
+                                "drive_dest": drive_dest,
+                                "download_current": 0,
+                                "download_total": len(touched_ids),
+                                "download_done": 0,
+                                "download_error": 0,
+                                "message": f"Đã nhận diện {len(ext_books)} tài liệu từ '{final_title}' — đang tải {len(touched_ids)} file về Drive...",
+                            }
+                        )
+                        started_download = True
+                if started_download:
+                    threading.Thread(
+                        target=_run_download_only_task,
+                        args=(drive_dest, auto_compress, 3.0, workers, False, touched_ids),
+                        daemon=True,
+                    ).start()
+
+            skip_cnt = merge_res.get("skipped_downloaded", 0)
+            msg = (
+                f"Đã nhập {len(ext_books)} tài liệu từ '{final_title}'"
+                + (f" (bỏ qua {skip_cnt} đã tải)" if skip_cnt else "")
+                + (f" — đang tải {len(touched_ids)} file..." if started_download else ".")
+            )
+            self._send_json(
+                {
+                    "ok": True,
+                    "source_title": final_title,
+                    "extracted": len(ext_books),
+                    "queued": len(touched_ids),
+                    "skipped_downloaded": skip_cnt,
+                    "downloading": started_download,
+                    "message": msg,
+                }
+            )
+            return
+
         if path_only == "/api/links":
             try:
                 body = self._read_json_body()
@@ -1021,8 +1191,8 @@ class AppHandler(SimpleHTTPRequestHandler):
                 drive_dest = str(body.get("drive_dest") or STATE.get("drive_dest") or DEFAULT_DRIVE_DEST).strip()
                 max_crawled_page = 0
                 try:
-                    if BOOKS_JSON.exists():
-                        raw_books = json.loads(BOOKS_JSON.read_text(encoding="utf-8"))
+                    if DATA_FILE.exists():
+                        raw_books = json.loads(DATA_FILE.read_text(encoding="utf-8"))
                         if isinstance(raw_books, list):
                             max_crawled_page = max((int(b.get("page") or 0) for b in raw_books if isinstance(b, dict)), default=0)
                 except Exception:

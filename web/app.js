@@ -1687,6 +1687,165 @@
     });
   }
 
+  const elImportPasteBox = document.getElementById("importPasteBox");
+  const elImportFileInput = document.getElementById("importFileInput");
+  const elImportFileName = document.getElementById("importFileName");
+  const elImportSourceName = document.getElementById("importSourceName");
+  const elImportDetectBadge = document.getElementById("importDetectBadge");
+  const elBtnClearImport = document.getElementById("btnClearImport");
+  const elBtnRunImport = document.getElementById("btnRunImport");
+
+  let capturedImportHtml = "";
+  let selectedImportFile = null;
+
+  function countLinksInString(str) {
+    if (!str) return 0;
+    const matches = str.match(/https?:\/\/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com|[^\s"'<>]+\.(?:pdf|epub|mp3|m4a))/gi);
+    return matches ? new Set(matches).size : 0;
+  }
+
+  function updateImportBadge() {
+    if (!elImportDetectBadge) return;
+    if (selectedImportFile) {
+      elImportDetectBadge.textContent = `Đã chọn file: ${selectedImportFile.name}`;
+      elImportDetectBadge.classList.add("has-data");
+      return;
+    }
+    const htmlLinks = countLinksInString(capturedImportHtml);
+    const txtLinks = countLinksInString(elImportPasteBox ? elImportPasteBox.value : "");
+    const found = Math.max(htmlLinks, txtLinks);
+    if (found > 0) {
+      elImportDetectBadge.textContent = capturedImportHtml
+        ? `Đã giữ bảng HTML (~${found} link Drive/PDF)`
+        : `Phát hiện ~${found} link Drive/PDF`;
+      elImportDetectBadge.classList.add("has-data");
+    } else if (capturedImportHtml) {
+      elImportDetectBadge.textContent = "Đã nhận dữ liệu bảng HTML";
+      elImportDetectBadge.classList.add("has-data");
+    } else {
+      elImportDetectBadge.textContent = "Sẵn sàng nhận bảng / file";
+      elImportDetectBadge.classList.remove("has-data");
+    }
+  }
+
+  if (elImportPasteBox) {
+    elImportPasteBox.addEventListener("paste", (e) => {
+      const cd = e.clipboardData || window.clipboardData;
+      if (!cd) return;
+      const htmlData = cd.getData("text/html") || "";
+      if (htmlData && (htmlData.includes("<a ") || htmlData.includes("<table") || htmlData.includes("drive.google.com"))) {
+        capturedImportHtml = htmlData;
+        selectedImportFile = null;
+        if (elImportFileInput) elImportFileInput.value = "";
+        if (elImportFileName) elImportFileName.textContent = "Chưa chọn file nào";
+      } else {
+        capturedImportHtml = "";
+      }
+      setTimeout(updateImportBadge, 0);
+    });
+
+    elImportPasteBox.addEventListener("input", () => {
+      if (!elImportPasteBox.value.trim()) {
+        capturedImportHtml = "";
+      }
+      updateImportBadge();
+    });
+  }
+
+  if (elImportFileInput) {
+    elImportFileInput.addEventListener("change", () => {
+      const file = elImportFileInput.files && elImportFileInput.files[0];
+      selectedImportFile = file || null;
+      if (elImportFileName) {
+        elImportFileName.textContent = file
+          ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)`
+          : "Chưa chọn file nào";
+      }
+      if (file && elImportSourceName && !elImportSourceName.value.trim()) {
+        elImportSourceName.value = file.name.replace(/\.[^.]+$/, "");
+      }
+      updateImportBadge();
+    });
+  }
+
+  if (elBtnClearImport) {
+    elBtnClearImport.addEventListener("click", () => {
+      capturedImportHtml = "";
+      selectedImportFile = null;
+      if (elImportPasteBox) elImportPasteBox.value = "";
+      if (elImportFileInput) elImportFileInput.value = "";
+      if (elImportFileName) elImportFileName.textContent = "Chưa chọn file nào";
+      if (elImportSourceName) elImportSourceName.value = "";
+      updateImportBadge();
+    });
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Không đọc được file đã chọn."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  if (elBtnRunImport) {
+    elBtnRunImport.addEventListener("click", async () => {
+      if (!isHttp) {
+        showToast("Hãy chạy start_web.bat để phân tích và tải file về ổ Drive.");
+        return;
+      }
+      const rawText = elImportPasteBox ? elImportPasteBox.value.trim() : "";
+      if (!selectedImportFile && !capturedImportHtml && !rawText) {
+        showToast("Vui lòng dán bảng Google Docs/Sheets, danh sách link hoặc chọn file trước.");
+        return;
+      }
+
+      elBtnRunImport.disabled = true;
+      const oldLabel = elBtnRunImport.textContent;
+      elBtnRunImport.textContent = "⏳ Đang phân tích...";
+
+      try {
+        const payload = {
+          mode: selectedImportFile ? "file" : (capturedImportHtml ? "html" : "auto"),
+          content: selectedImportFile ? "" : (capturedImportHtml || rawText),
+          file_name: selectedImportFile ? selectedImportFile.name : "",
+          file_b64: selectedImportFile ? await readFileAsBase64(selectedImportFile) : "",
+          source_url: elInputUrl && elInputUrl.value.trim().startsWith("http") ? elInputUrl.value.trim() : "",
+          source_name: elImportSourceName ? elImportSourceName.value.trim() : "",
+          drive_dest: elInputDriveDest.value.trim() || DEFAULT_DRIVE_DIR,
+          auto_download: Boolean(elChkAutoDownload ? elChkAutoDownload.checked : true),
+          auto_compress: Boolean(elChkAutoCompress ? elChkAutoCompress.checked : true),
+          skip_downloaded: Boolean(elChkSkipDownloaded ? elChkSkipDownloaded.checked : true),
+          workers: Math.max(1, Math.min(25, Number(elInputWorkers?.value || 25))),
+        };
+
+        const resp = await fetch("/api/import-content", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          showToast(data.error || "Không thể phân tích nội dung đã nhập.");
+          return;
+        }
+        showToast(data.message || `Đã nhập ${data.extracted || 0} tài liệu!`);
+        pollStatus();
+        loadSavedLinks();
+        loadFolders();
+        if (typeof refreshBooksFromServer === "function") {
+          refreshBooksFromServer();
+        }
+      } catch (err) {
+        showToast("Lỗi kết nối server nội bộ khi nhập bảng/file.");
+      } finally {
+        elBtnRunImport.disabled = false;
+        elBtnRunImport.textContent = oldLabel;
+      }
+    });
+  }
+
   loadSavedLinks();
   loadFolders();
 

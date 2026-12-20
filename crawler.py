@@ -436,6 +436,12 @@ def resolve_book_links(book: dict[str, Any]) -> dict[str, Any]:
     """Truy cập trang chi tiết để lấy hex_id, link viewer.php/PDF, EPUB, Audio và giải mã link Google Drive."""
     if (book.get("drive_url") or book.get("direct_pdf_url")) and book.get("download_url"):
         return book
+    detail_url = str(book.get("detail_url") or "")
+    if book.get("source_type") or (detail_url and "dilib.vn" not in detail_url.lower()):
+        if book.get("drive_url") or book.get("drive_id") or book.get("direct_pdf_url") or book.get("download_url"):
+            book["status"] = "pending"
+            book.pop("error", None)
+        return book
 
     try:
         hex_id = book.get("hex_id", "")
@@ -697,7 +703,7 @@ def crawl_target(
             return True
         return False
 
-    if is_detail_url(target_url):
+    if is_detail_url(target_url) and "dilib.vn" in target_url.lower():
         m_id = re.search(r"-(\d+)\.html", target_url)
         if skip_downloaded and m_id and _is_already_downloaded({"id": m_id.group(1)}):
             skipped_downloaded = 1
@@ -713,6 +719,46 @@ def crawl_target(
         assign_unique_filenames(ordered)
         save_outputs(ordered, project_dir, drive_dest, export_excel=True)
         return {"mode": "single", "max_page": 1, "total_books": len(ordered), "touched_ids": touched_ids, "skipped_downloaded": 0, "stopped": False}
+
+    # Hỗ trợ link ngoài dilib.vn: Google Docs, Google Sheets, Thư mục / File Google Drive, PDF trực tiếp & trang web bảng link
+    from external_importer import (
+        detect_external_source_type,
+        entries_to_book_records,
+        extract_from_external_url,
+    )
+
+    if detect_external_source_type(target_url) is not None:
+        src_type, doc_title, entries = extract_from_external_url(target_url, progress_cb=progress_cb)
+        if not entries:
+            raise ValueError(
+                "Không tìm thấy link PDF / Google Drive nào trong liên kết này. "
+                "Nếu file ở chế độ riêng tư hoặc khóa xuất, hãy dùng khung 'Nhập từ Bảng Google Docs / File' bên dưới."
+            )
+        if progress_cb:
+            progress_cb(
+                {
+                    "phase": "crawling",
+                    "page": 1,
+                    "max_page": 1,
+                    "message": f"Tìm thấy {len(entries)} link tài liệu — đang chuẩn hóa tiêu đề & danh sách...",
+                }
+            )
+        ext_books = entries_to_book_records(
+            entries=entries,
+            source_url=target_url,
+            source_type=src_type,
+            drive_dest=drive_dest,
+            resolve_titles=True,
+            workers=max(4, min(12, workers)),
+        )
+        return merge_external_books(
+            ext_books=ext_books,
+            project_dir=project_dir,
+            drive_dest=drive_dest,
+            skip_downloaded=skip_downloaded,
+            source_type=src_type,
+            source_title=doc_title,
+        )
 
     first_html = fetch_html(target_url)
     max_page = end_page if end_page > 0 else detect_max_page(first_html)
@@ -816,6 +862,72 @@ def crawl_target(
         "touched_ids": touched_ids,
         "skipped_downloaded": skipped_downloaded,
         "stopped": stopped,
+    }
+
+
+def merge_external_books(
+    ext_books: list[dict[str, Any]],
+    project_dir: Path,
+    drive_dest: str = DEFAULT_DRIVE_DEST,
+    skip_downloaded: bool = True,
+    source_type: str = "external",
+    source_title: str = "",
+) -> dict[str, Any]:
+    """Hợp nhất danh sách sách nhập từ nguồn ngoài (Google Docs/Sheets/Drive/File) vào data/books.json."""
+    data_file = project_dir / "data" / "books.json"
+    existing: dict[str, dict[str, Any]] = {}
+    if data_file.exists():
+        loaded = json.loads(data_file.read_text(encoding="utf-8"))
+        normalize_books_titles(loaded)
+        for item in loaded:
+            existing[str(item["id"])] = item
+
+    dest_parts = [p for p in re.split(r"[\\/]+", str(drive_dest or "").strip()) if p]
+    cat_name = dest_parts[-1] if dest_parts else str(drive_dest)
+    valid_pdf_names, valid_pdf_ids, _ = _scan_existing_pdfs(Path(drive_dest)) if skip_downloaded else (set(), set(), {})
+
+    touched_ids: list[str] = []
+    skipped_downloaded = 0
+
+    for item in ext_books:
+        bid = str(item.get("id") or "")
+        if not bid:
+            continue
+        old = existing.get(bid)
+        if skip_downloaded and old and old.get("status") == "downloaded":
+            lp = old.get("local_path") or ""
+            fn = (old.get("file_name") or "").lower()
+            if (lp and Path(lp).exists()) or (fn and fn in valid_pdf_names) or (bid in valid_pdf_ids):
+                skipped_downloaded += 1
+                continue
+
+        if old:
+            if old.get("status") == "downloaded" and old.get("local_path") and Path(old["local_path"]).exists():
+                item["status"] = old["status"]
+                item["local_path"] = old["local_path"]
+            if not item.get("thumb_url") and old.get("thumb_url"):
+                item["thumb_url"] = old["thumb_url"]
+
+        item["drive_dest"] = str(drive_dest)
+        item["category"] = cat_name
+        existing[bid] = item
+        touched_ids.append(bid)
+
+    ordered = sorted(
+        existing.values(),
+        key=lambda x: (x.get("page", 0), int(x["id"]) if str(x.get("id", "")).isdigit() else 0, str(x.get("id", ""))),
+    )
+    assign_unique_filenames(ordered)
+    save_outputs(ordered, project_dir, drive_dest, export_excel=True)
+    return {
+        "mode": source_type,
+        "source_title": source_title,
+        "max_page": 1,
+        "total_books": len(ordered),
+        "extracted_count": len(ext_books),
+        "touched_ids": touched_ids,
+        "skipped_downloaded": skipped_downloaded,
+        "stopped": False,
     }
 
 
