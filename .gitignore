@@ -1,0 +1,21 @@
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Temporary & OS files
+*.tmp
+.tmp_*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local crawl checkpoint (tránh xung đột khi nhiều máy chạy)
+data/crawl_checkpoint.json
+
+# Downloaded binaries if ever placed in repo
+*.pdf
+*.epub
+*.mp3
+*.m4a
+*.zip

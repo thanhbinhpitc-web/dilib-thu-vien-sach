@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thư Viện PDF Tôn Giáo & Tâm Linh - Kho Link Tải</title>
+  <link rel="stylesheet" href="styles.css?v=20261218g" />
+</head>
+<body>
+  <header class="hero">
+    <div class="container hero-inner">
+      <div>
+        <span class="badge">Kho Sách PDF • Tự Động Đồng Bộ Drive</span>
+        <h1>Thư Viện PDF Tôn Giáo & Tâm Linh</h1>
+        <p class="subtitle">
+          Tổng hợp link tải trực tiếp Google Drive &amp; nguồn gốc từ
+          <a href="https://dilib.vn/thu-vien/ton-giao-tam-linh/" target="_blank" rel="noopener">dilib.vn</a>
+        </p>
+      </div>
+      <div class="hero-actions">
+        <button id="btnCopyLinks" class="btn btn-secondary">Copy Toàn Bộ Link</button>
+        <button id="btnExportCsv" class="btn btn-secondary">Xuất CSV</button>
+        <button id="btnExportExcel" class="btn btn-primary">Xuất Excel (.xls)</button>
+      </div>
+    </div>
+
+    <div class="container header-nav-wrap">
+      <nav class="header-nav" aria-label="Điều hướng khu vực">
+        <button type="button" class="header-nav-item active" data-view="download">
+          <span>📥 Nhập Link &amp; Tải Về</span>
+        </button>
+
+        <div class="header-category-menu" id="headerCategoryMenu">
+          <button type="button" class="header-nav-item" id="btnCategoryMenu" data-view="saved" aria-expanded="false">
+            <span>📚 Tên Danh Mục</span>
+            <span id="headerCategoryCount" class="header-nav-badge">0</span>
+            <span class="caret">▾</span>
+          </button>
+          <div id="headerCategoryDropdown" class="header-category-dropdown" hidden>
+            <div class="category-dropdown-head">Danh mục đã tải</div>
+            <div id="headerCategoryList" class="category-dropdown-list"></div>
+          </div>
+        </div>
+
+        <button type="button" class="header-nav-item header-nav-resume" id="btnHeaderResumePending" title="Tiếp tục tải ngay các file đang chờ khi đã bị dừng, không cần rà soát lại link danh mục đã lưu">
+          <span>▶ Tiếp Tục Tải</span>
+          <span id="headerPendingBadge" class="header-nav-badge">0</span>
+        </button>
+      </nav>
+
+      <div class="header-nav-meta">
+        <span>Đã tải: <strong id="sidebarDoneCount">0</strong></span>
+        <span>Chờ tải: <strong id="sidebarPendingCount">0</strong></span>
+        <button type="button" id="btnHeaderViewAudio" class="header-audio-pill" title="Bấm để xem thống kê và danh sách sách có file Audio (Sách nói)">
+          🎧 Audio: <strong id="headerAudioCount">0</strong>
+        </button>
+        <button type="button" id="btnHeaderViewEpub" class="header-epub-pill" title="Bấm để xem thống kê và danh sách sách có file EPUB">
+          📖 EPUB: <strong id="headerEpubCount">0</strong>
+        </button>
+        <button type="button" id="btnHeaderViewErrors" class="header-error-pill" title="Bấm để xem danh sách link sách lỗi">
+          Lỗi: <strong id="sidebarErrorCount">0</strong>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-content container">
+    <section class="control-panel" data-section-group="download">
+      <div class="panel-header">
+        <div>
+          <h2>Thêm Link Tải &amp; Đồng Bộ Về Ổ Drive</h2>
+          <p class="panel-sub">Hỗ trợ link chuyên mục (tự nhận diện toàn bộ số trang) hoặc link 1 cuốn sách lẻ • Tự động đổi tên file theo đúng tên web</p>
+        </div>
+        <button id="btnOpenFolder" type="button" class="btn btn-green">Mở nơi lưu trữ</button>
+      </div>
+
+      <form id="crawlForm" class="crawl-form">
+        <div class="form-row">
+          <div class="form-group flex-url">
+            <label for="inputUrl">Link tải (Chuyên mục / Sách lẻ)</label>
+            <input
+              id="inputUrl"
+              type="url"
+              value="https://dilib.vn/thu-vien/ton-giao-tam-linh/"
+              placeholder="https://dilib.vn/thu-vien/... hoặc https://dilib.vn/...-5504.html"
+              required
+            />
+          </div>
+          <div class="form-group flex-dest">
+            <label for="inputDriveDest">Thư mục lưu (Drive / Máy tính)</label>
+            <input
+              id="inputDriveDest"
+              type="text"
+              value="L:\My Drive\4. Kho Sách\Tôn Giáo - Tâm Linh"
+              placeholder="L:\My Drive\4. Kho Sách\Tôn Giáo - Tâm Linh"
+              required
+            />
+          </div>
+          <div class="form-group flex-folder-select">
+            <label for="folderSelect">Thư mục có sẵn</label>
+            <select id="folderSelect" title="Chọn thư mục có sẵn trong Kho Sách">
+              <option value="">-- Chọn thư mục --</option>
+            </select>
+          </div>
+          <div class="form-group flex-folder-create">
+            <label for="inputNewFolderName">Tạo / Chọn thư mục</label>
+            <div class="folder-inline-actions">
+              <input
+                id="inputNewFolderName"
+                type="text"
+                placeholder="Tên mới (trống = tự lấy)"
+                title="Tên thư mục mới (để trống = tự lấy từ link)"
+              />
+              <button id="btnAutoCreateFolder" type="button" class="btn btn-outline btn-xs" title="Tự tạo thư mục mới và chọn làm đích">Tự tạo</button>
+              <button id="btnBrowseFolder" type="button" class="btn btn-outline btn-xs" title="Chọn thư mục trên máy tính">Chọn...</button>
+            </div>
+          </div>
+          <div class="form-group small-num">
+            <label for="inputStartPage">Từ trang</label>
+            <input id="inputStartPage" type="number" min="1" value="1" />
+          </div>
+          <div class="form-group small-num">
+            <label for="inputEndPage" title="Nhập 0 để tự nhận diện đầy đủ tất cả trang">Đến trang</label>
+            <input id="inputEndPage" type="number" min="0" value="0" title="0 = Tất cả trang" />
+          </div>
+          <div class="form-group small-num">
+            <label for="inputWorkers" title="Số luồng tải &amp; đồng bộ song song (tối đa 25)">Luồng tải</label>
+            <input id="inputWorkers" type="number" min="1" max="25" value="25" />
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <div class="checkbox-group">
+            <label class="checkbox-label">
+              <input id="chkAutoDownload" type="checkbox" checked />
+              <span>Tự động tải PDF &amp; đổi tên chuẩn theo tên web</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chkAutoCompress" type="checkbox" checked />
+              <span>Tự động nén file nặng (&gt; 3 MB) giữ nguyên chất lượng</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="chkSkipDownloaded" type="checkbox" checked />
+              <span>Bỏ qua sách đã tải về khi quét (chỉ quét sách chưa tải)</span>
+            </label>
+          </div>
+          <div class="form-buttons">
+            <button id="btnSaveLinkOnly" type="button" class="btn btn-outline">Lưu link vào web</button>
+            <button id="btnCompressNow" type="button" class="btn btn-outline">Nén PDF nặng sẵn có</button>
+            <button id="btnDownloadPending" type="button" class="btn btn-secondary">Tiếp tục tải (file chờ)</button>
+            <button id="btnResumeCrawl" type="button" class="btn btn-secondary">Tiếp tục quét</button>
+            <button id="btnStopTask" type="button" class="btn btn-danger" hidden>Dừng quét / tải</button>
+            <button id="btnStartCrawl" type="submit" class="btn btn-primary">Quét Link</button>
+          </div>
+        </div>
+      </form>
+
+      <div id="taskStatusBox" class="task-status">
+        <span id="taskStatusBadge" class="status-dot idle"></span>
+        <span id="taskStatusText">Đang kết nối server nội bộ...</span>
+      </div>
+
+      <div class="quick-summary-bar">
+        <span>Nếu bị dừng tải đột ngột, bấm <strong>Tiếp tục tải (file chờ)</strong> để tải tiếp toàn bộ sách đang chờ đợi.</span>
+      </div>
+    </section>
+
+    <section class="control-panel active-category-bar" data-section-group="saved" hidden>
+      <div class="active-category-info">
+        <span class="active-category-label">Đang xem danh mục:</span>
+        <strong id="activeCategoryName">Tất cả danh mục</strong>
+      </div>
+      <button id="btnShowAllCategories" type="button" class="btn btn-outline btn-xs">Xem tất cả danh mục</button>
+    </section>
+
+    <section class="stats-grid" data-section-group="saved" hidden>
+      <div class="stat-card">
+        <span class="stat-label">Tổng số sách</span>
+        <strong id="statTotal" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Có link Google Drive</span>
+        <strong id="statDrive" class="stat-value accent-blue">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Đã tải xong</span>
+        <strong id="statDownloaded" class="stat-value accent-green">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Link lỗi / Không tải được</span>
+        <strong id="statError" class="stat-value accent-red">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">File Audio (Sách nói)</span>
+        <strong id="statAudio" class="stat-value accent-purple">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">File EPUB</span>
+        <strong id="statEpub" class="stat-value accent-cyan">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Đang hiển thị</span>
+        <strong id="statFiltered" class="stat-value">0</strong>
+      </div>
+    </section>
+
+    <section class="control-panel subtabs-panel" data-section-group="saved" hidden>
+      <div class="subtabs-bar" id="savedSubTabs">
+        <div class="subtabs-list">
+          <button type="button" class="subtab-btn active" data-subtab="all">
+            Tất cả sách <span id="subtabAllCount" class="subtab-badge">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="downloaded">
+            Đã tải xong <span id="subtabDoneCount" class="subtab-badge badge-green">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="pending">
+            Đang chờ tải <span id="subtabPendingCount" class="subtab-badge badge-warn">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="error">
+            Link lỗi <span id="subtabErrorCount" class="subtab-badge badge-red">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="audio">
+            🎧 Audio <span id="subtabAudioCount" class="subtab-badge badge-purple">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="audio_pdf">
+            🎧+📄 Audio &amp; PDF <span id="subtabAudioPdfCount" class="subtab-badge badge-teal">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="epub">
+            📖 EPUB <span id="subtabEpubCount" class="subtab-badge badge-cyan">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="intro_no_file">
+            📄 Giới thiệu (Không file) <span id="subtabIntroNoFileCount" class="subtab-badge badge-warn">0</span>
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="saved_links">
+            Kho link đã nhập <span id="subtabSavedLinksCount" class="subtab-badge">0</span>
+          </button>
+        </div>
+        <button id="btnResumeFromList" type="button" class="btn btn-secondary btn-xs">Tiếp tục tải (file chờ)</button>
+      </div>
+    </section>
+
+    <section id="savedLinksPanel" class="control-panel saved-links-panel" data-section-group="saved" hidden>
+      <div class="panel-header">
+        <div>
+          <h2>Kho Link Chuyên Mục / Sách Đã Nhập</h2>
+          <p class="panel-sub">Tự động lưu toàn bộ link chuyên mục / sách lẻ đã đưa vào ô Link tải để nạp lại, quét lại hoặc mở bất kỳ lúc nào.</p>
+        </div>
+        <button id="btnCopySavedLinks" type="button" class="btn btn-outline">Copy tất cả link</button>
+      </div>
+      <div id="savedLinksList" class="saved-links-list"></div>
+    </section>
+
+    <section class="control-panel error-links-panel" id="errorLinksPanel" data-section-group="saved" hidden>
+      <div class="panel-header">
+        <div>
+          <h2>Link Lỗi / Không Tải Được (<span id="errorLinksCount">0</span>)</h2>
+          <p class="panel-sub">Tự động liệt kê tên sách, link gốc, link tải/Drive và lý do lỗi để kiểm tra hoặc xử lý thủ công.</p>
+        </div>
+        <div class="form-buttons">
+          <label class="err-select-all-wrap" title="Chọn hoặc bỏ chọn toàn bộ link lỗi đang hiển thị">
+            <input type="checkbox" id="chkSelectAllErrors" checked />
+            <span>Chọn tất cả</span>
+          </label>
+          <button id="btnRescanDownloadAllErrors" type="button" class="btn btn-primary btn-xs">🔄 Quét &amp; Tải lại đã chọn</button>
+          <button id="btnRetryAllErrors" type="button" class="btn btn-secondary btn-xs">🔍 Tự tìm Google &amp; Tải tất cả</button>
+          <button id="btnCopyErrorLinks" type="button" class="btn btn-outline btn-xs">Copy danh sách lỗi</button>
+          <button id="btnToggleErrorPanel" type="button" class="btn btn-outline btn-xs">Thu gọn</button>
+        </div>
+      </div>
+      <div id="errorCategoryTabs" class="error-category-tabs"></div>
+      <div id="errorLinksList" class="error-links-list"></div>
+    </section>
+
+    <section class="toolbar" data-section-group="saved" hidden>
+      <div class="search-box">
+        <input
+          id="searchInput"
+          type="search"
+          placeholder="Tìm tên sách, tác giả hoặc mã ID (hỗ trợ không dấu)..."
+          autocomplete="off"
+        />
+      </div>
+      <div class="filters">
+        <select id="statusFilter">
+          <option value="all">Tất cả trạng thái</option>
+          <option value="downloaded">Đã tải xong</option>
+          <option value="pending">Đang chờ tải</option>
+          <option value="error">Link lỗi</option>
+          <option value="audio">Có file Audio</option>
+          <option value="audio_pdf">Có cả Audio &amp; PDF</option>
+          <option value="epub">Có file EPUB</option>
+          <option value="intro_no_file">Chỉ giới thiệu (Không PDF &amp; Audio)</option>
+        </select>
+        <select id="pageSizeSelect">
+          <option value="24" selected>24 sách / trang</option>
+          <option value="48">48 sách / trang</option>
+          <option value="96">96 sách / trang</option>
+        </select>
+      </div>
+    </section>
+
+    <section id="booksGrid" class="books-grid" data-section-group="saved" hidden></section>
+
+    <nav id="pagination" class="pagination" aria-label="Phân trang" data-section-group="saved" hidden></nav>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="books_data.js"></script>
+  <script src="saved_links_data.js"></script>
+  <script src="app.js?v=20261218h"></script>
+</body>
+</html>
