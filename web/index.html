@@ -13,7 +13,7 @@
     property="og:description"
     content="Quét bảng link Google Docs (như 01 Nội Khoa), Google Sheets, Google Drive và dilib.vn — tải trực tiếp từng file hoặc nén ZIP ngay trên trình duyệt."
   />
-  <link rel="stylesheet" href="styles.css?v=20261221" />
+  <link rel="stylesheet" href="styles.css?v=20261223" />
 </head>
 <body>
   <header class="hero">
@@ -98,8 +98,8 @@
             <strong>💾 Thư Mục Lưu Trực Tiếp (Ổ Cứng Máy Tính / Ổ Google Drive Trên Máy)</strong>
             <span id="localFolderStatus" class="source-pill subtle">Chưa chọn thư mục trên máy (tải mặc định qua trình duyệt)</span>
           </div>
-          <p class="panel-sub">
-            Bấm chọn bất kỳ thư mục nào trên ổ cứng (<code>D:\Sach\...</code>) hoặc ổ Google Drive cài trên máy tính (<code>L:\My Drive\4. Kho Sách\...</code>) để ghi file thẳng vào đó — không cần <code>start_web.bat</code>.
+          <p id="localFolderPathPreview" class="local-path-preview">
+            📍 Nơi lưu hiện tại: <strong>Thư mục tải về mặc định của trình duyệt</strong> (bấm nút xanh bên phải để chọn thư mục trên ổ cứng hoặc ổ Google Drive).
           </p>
           <div class="local-folder-options">
             <label class="checkbox-label">
@@ -160,18 +160,18 @@
             />
           </div>
           <div class="form-group flex-dest">
-            <label for="inputDriveDest">Tên danh mục / Thư mục con</label>
+            <label for="inputDriveDest">Tên thư mục con / Danh mục (để trống = tự lấy theo link)</label>
             <input
               id="inputDriveDest"
               type="text"
-              value="Tôn Giáo - Tâm Linh"
-              placeholder="Để tên mặc định sẽ tự lấy theo tiêu đề Google Docs (vd: 01 Nội Khoa)"
+              value=""
+              placeholder="Tự lấy theo tên Google Docs / Drive (VD: 01 Nội Khoa)"
             />
           </div>
           <div class="form-group flex-folder-select">
-            <label for="folderSelect">Danh mục có sẵn</label>
+            <label for="folderSelect">Danh mục có sẵn trên kho</label>
             <select id="folderSelect" title="Chọn danh mục có sẵn trên host">
-              <option value="">-- Chọn danh mục --</option>
+              <option value="">-- Tự đặt / Chọn danh mục --</option>
             </select>
           </div>
           <div class="form-group flex-folder-create">
@@ -226,6 +226,37 @@
           <span id="taskStatusText">Đang kết nối máy chủ host...</span>
           <div id="taskProgressWrap" class="progress-track" hidden>
             <div id="taskProgressBar" class="progress-bar"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="staticHostNotice" class="static-host-notice" hidden>
+        <div class="static-host-notice-head">
+          <strong>⚡ Đang chạy trên Web Tĩnh (GitHub Pages) — Không có máy chủ Node.js xử lý quét tự động</strong>
+          <p id="staticHostNoticeDesc">
+            Web tĩnh chặn lệnh gửi <code>POST</code> (lỗi 405). Bạn có 2 cách dùng ngay không gặp lỗi 405:
+            (1) Bấm mở link Google Docs → <strong>Ctrl+A, Ctrl+C</strong> rồi dán vào mục <strong>📋 Dán Bảng Google Docs</strong> bên dưới (chạy 100% trên trình duyệt);
+            hoặc (2) Dán địa chỉ <strong>Host Node.js</strong> (Cloud Run / Render / VPS) vào ô dưới để bật quét &amp; tải tự động.
+          </p>
+        </div>
+        <div class="static-host-notice-controls">
+          <div class="static-host-api-row">
+            <input
+              id="inputApiBaseUrl"
+              type="url"
+              placeholder="Tùy chọn: Dán link Host Node.js (VD: https://ten-app.run.app)"
+              aria-label="Địa chỉ máy chủ Node.js backend"
+            />
+            <button id="btnConnectApiBase" type="button" class="btn btn-secondary btn-xs">Kết nối Host</button>
+            <button id="btnClearApiBase" type="button" class="btn btn-outline btn-xs" hidden>Ngắt</button>
+          </div>
+          <div class="static-host-quick-actions">
+            <a id="btnOpenSourceToCopy" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs" hidden>
+              ↗ Mở link Google Docs vừa dán để Copy
+            </a>
+            <button id="btnJumpToManualPaste" type="button" class="btn btn-green btn-xs">
+              📋 Dán bảng ngay bên dưới (không cần server)
+            </button>
           </div>
         </div>
       </div>
@@ -413,6 +444,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="app.js?v=20261221"></script>
+  <script src="app.js?v=20261223"></script>
 </body>
 </html>

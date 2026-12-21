@@ -47,6 +47,18 @@ const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "5mb" }));
 
+// Allow static frontends (e.g., GitHub Pages) to optionally connect to this Node.js host
+app.use("/api", (req, res, next) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 const PORT = Number.parseInt(process.env.PORT || "3000", 10) || 3000;
 const HOST = "0.0.0.0";
 

@@ -68,6 +68,17 @@
   const elBtnOpenStandaloneTab = document.getElementById("btnOpenStandaloneTab");
   const elBtnPickFolderNameFallback = document.getElementById("btnPickFolderNameFallback");
   const elFallbackFolderInput = document.getElementById("fallbackFolderInput");
+  const elLocalFolderPathPreview = document.getElementById("localFolderPathPreview");
+
+  // Static-host fallback (GitHub Pages) & optional external Node.js Host connector
+  const elStaticHostNotice = document.getElementById("staticHostNotice");
+  const elStaticHostNoticeDesc = document.getElementById("staticHostNoticeDesc");
+  const elInputApiBaseUrl = document.getElementById("inputApiBaseUrl");
+  const elBtnConnectApiBase = document.getElementById("btnConnectApiBase");
+  const elBtnClearApiBase = document.getElementById("btnClearApiBase");
+  const elBtnOpenSourceToCopy = document.getElementById("btnOpenSourceToCopy");
+  const elBtnJumpToManualPaste = document.getElementById("btnJumpToManualPaste");
+  const elBtnExportZipTop = document.getElementById("btnExportZipTop");
 
   const isInIframe = (() => {
     try {
@@ -81,6 +92,27 @@
   let storedDirHandle = null;
   let localSaveAbort = null;
   let isSavingToLocal = false;
+  let hostConnected = false;
+
+  const LS_API_BASE = "thu_vien_pdf_api_base";
+  const LS_STATIC_BOOKS = "thu_vien_pdf_static_books_v1";
+  const LS_STATIC_LINKS = "thu_vien_pdf_static_links_v1";
+  let apiBase = (localStorage.getItem(LS_API_BASE) || "").trim().replace(/\/+$/, "");
+  let staticMode = false;
+  let staticDataLoaded = false;
+  let staticLoadPromise = null;
+  let staticBooks = [];
+  let staticLinks = [];
+
+  if (elInputApiBaseUrl && apiBase) {
+    elInputApiBaseUrl.value = apiBase;
+    if (elBtnClearApiBase) elBtnClearApiBase.hidden = false;
+  }
+
+  function apiUrl(pathStr) {
+    const clean = pathStr.startsWith("/") ? pathStr : `/${pathStr}`;
+    return apiBase ? `${apiBase}${clean}` : clean;
+  }
   const elBtnHeaderResumePending = document.getElementById("btnHeaderResumePending");
   const elHeaderPendingBadge = document.getElementById("headerPendingBadge");
   const elHeaderTotalCount = document.getElementById("headerTotalCount");
@@ -265,6 +297,28 @@
     }
   }
 
+  function updateLocalPathPreview() {
+    if (!elLocalFolderPathPreview) return;
+    const catVal = (elInputDriveDest?.value || "").trim();
+    const useSub = Boolean(elChkCreateSubfolder?.checked);
+    const subLabel = catVal || "Tự lấy theo tên Google Docs / Drive";
+
+    if (localDirHandle) {
+      elLocalFolderPathPreview.className = "local-path-preview active";
+      if (useSub) {
+        elLocalFolderPathPreview.innerHTML = `📍 File tải về sẽ ghi thẳng vào: <code>${escapeHtml(localDirHandle.name)} / ${escapeHtml(subLabel)} / ten-file.pdf</code> (bỏ tích "Tự tạo thư mục con" nếu muốn lưu thẳng vào <code>${escapeHtml(localDirHandle.name)}</code>).`;
+      } else {
+        elLocalFolderPathPreview.innerHTML = `📍 File tải về sẽ ghi thẳng vào: <code>${escapeHtml(localDirHandle.name)} / ten-file.pdf</code> (không tạo thư mục con).`;
+      }
+    } else if (storedDirHandle) {
+      elLocalFolderPathPreview.className = "local-path-preview";
+      elLocalFolderPathPreview.innerHTML = `📍 Đã nhớ thư mục <code>${escapeHtml(storedDirHandle.name)}</code> — bấm nút <strong>Kết nối lại</strong> bên phải để bật lại chế độ ghi thẳng.`;
+    } else {
+      elLocalFolderPathPreview.className = "local-path-preview";
+      elLocalFolderPathPreview.innerHTML = `📍 Chưa chọn thư mục trên máy — bấm nút xanh <strong>📂 Chọn Thư Mục (Máy Tính / Drive)</strong> bên phải để chọn thư mục ổ cứng (<code>D:\\...</code>) hoặc ổ Google Drive cài trên máy (<code>L:\\My Drive\\...</code>).`;
+    }
+  }
+
   function updateLocalFolderUi() {
     syncStandaloneTabLink();
     if (!elLocalFolderStatus) return;
@@ -306,6 +360,7 @@
       if (elBtnClearLocalFolder) elBtnClearLocalFolder.hidden = true;
       if (elLocalFolderNotice) elLocalFolderNotice.hidden = true;
     }
+    updateLocalPathPreview();
   }
 
   async function ensureDirPermission(handle) {
@@ -378,7 +433,7 @@
       // file does not exist yet
     }
 
-    const resp = await fetch(`/api/files/download/${encodeURIComponent(bookInfo.id)}`, { signal });
+    const resp = await fetch(apiUrl(`/api/files/download/${encodeURIComponent(bookInfo.id)}`), { signal });
     if (!resp.ok) {
       const errData = await resp.json().catch(() => ({}));
       throw new Error(errData.error || `HTTP ${resp.status}`);
@@ -542,20 +597,422 @@
   async function apiJson(url, options) {
     let res;
     try {
-      res = await fetch(url, options);
+      res = await fetch(apiUrl(url), options);
     } catch {
-      throw new Error("Không thể kết nối tới máy chủ host. Vui lòng tải lại trang hoặc kiểm tra mạng.");
+      const err = new Error("Không thể kết nối tới máy chủ host.");
+      err.status = 0;
+      err.isNetwork = true;
+      throw err;
     }
     const contentType = res.headers.get("content-type") || "";
     const isJson = contentType.includes("application/json");
     const data = isJson ? await res.json().catch(() => ({})) : {};
     if (!res.ok) {
-      throw new Error(data.error || `Máy chủ host phản hồi lỗi (${res.status}).`);
+      const err = new Error(data.error || `Máy chủ host phản hồi lỗi (${res.status}).`);
+      err.status = res.status;
+      err.isStatic = res.status === 404 || res.status === 405 || !isJson;
+      throw err;
     }
     if (!isJson) {
-      throw new Error("Trang đang chạy ở chế độ tĩnh (không có API host). Hãy mở đúng địa chỉ host của ứng dụng.");
+      const err = new Error("Trang đang chạy ở chế độ web tĩnh (không có Node.js backend).");
+      err.status = res.status;
+      err.isStatic = true;
+      throw err;
     }
     return data;
+  }
+
+  // ---- Static Host (GitHub Pages) Fallback Engine ----
+  function loadScriptOnce(src) {
+    return new Promise((resolve) => {
+      const existing = document.querySelector(`script[data-dynamic-src="${src}"]`);
+      if (existing) return resolve();
+      const s = document.createElement("script");
+      s.src = src;
+      s.dataset.dynamicSrc = src;
+      s.onload = () => resolve();
+      s.onerror = () => resolve();
+      document.body.appendChild(s);
+    });
+  }
+
+  function normalizeSearchText(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase();
+  }
+
+  function unwrapGoogleRedirect(rawUrl) {
+    const u = String(rawUrl || "").trim();
+    if (!u) return "";
+    try {
+      const parsed = new URL(u);
+      if (/google\.com$/i.test(parsed.hostname) && parsed.pathname === "/url") {
+        const target = parsed.searchParams.get("q") || parsed.searchParams.get("url");
+        if (target) return target;
+      }
+    } catch {
+      // ignore
+    }
+    return u;
+  }
+
+  function extractDriveIdBrowser(rawUrl) {
+    const u = unwrapGoogleRedirect(rawUrl);
+    if (!u) return "";
+    const patterns = [
+      /\/file\/d\/([a-zA-Z0-9_-]{15,})/,
+      /\/document\/d\/([a-zA-Z0-9_-]{15,})/,
+      /\/spreadsheets\/d\/([a-zA-Z0-9_-]{15,})/,
+      /\/d\/([a-zA-Z0-9_-]{15,})/,
+      /[?&]id=([a-zA-Z0-9_-]{15,})/,
+    ];
+    for (const p of patterns) {
+      const m = u.match(p);
+      if (m) return m[1];
+    }
+    return "";
+  }
+
+  function getStaticBookCategory(b) {
+    if (b.category && String(b.category).trim()) return String(b.category).trim();
+    if (b.drive_dest) {
+      const parts = String(b.drive_dest).split(/[\\/]+/).filter(Boolean);
+      if (parts.length) return parts[parts.length - 1];
+    }
+    return "Chưa phân loại";
+  }
+
+  function saveStaticExtras() {
+    try {
+      const extras = staticBooks.filter((b) => b._user_added);
+      localStorage.setItem(LS_STATIC_BOOKS, JSON.stringify(extras));
+    } catch {
+      // ignore quota
+    }
+    try {
+      localStorage.setItem(LS_STATIC_LINKS, JSON.stringify(staticLinks));
+    } catch {
+      // ignore quota
+    }
+  }
+
+  async function ensureStaticDataLoaded() {
+    if (staticDataLoaded) return;
+    if (!staticLoadPromise) {
+      staticLoadPromise = (async () => {
+        await Promise.all([
+          loadScriptOnce("books_data.js?v=20261223"),
+          loadScriptOnce("saved_links_data.js?v=20261223"),
+        ]);
+        const baseBooks = Array.isArray(window.BOOKS_DATA) ? window.BOOKS_DATA : [];
+        let extraBooks = [];
+        try {
+          extraBooks = JSON.parse(localStorage.getItem(LS_STATIC_BOOKS) || "[]");
+          if (!Array.isArray(extraBooks)) extraBooks = [];
+        } catch {
+          extraBooks = [];
+        }
+        const byId = new Map();
+        for (const b of baseBooks) {
+          if (b && b.id) byId.set(String(b.id), b);
+        }
+        for (const b of extraBooks) {
+          if (b && b.id) byId.set(String(b.id), { ...b, _user_added: true });
+        }
+        staticBooks = Array.from(byId.values());
+
+        const baseLinks = Array.isArray(window.SAVED_LINKS_DATA) ? window.SAVED_LINKS_DATA : [];
+        let storedLinks = null;
+        try {
+          const parsed = JSON.parse(localStorage.getItem(LS_STATIC_LINKS) || "null");
+          if (Array.isArray(parsed)) storedLinks = parsed;
+        } catch {
+          storedLinks = null;
+        }
+        staticLinks = storedLinks || baseLinks.slice();
+        staticDataLoaded = true;
+      })();
+    }
+    await staticLoadPromise;
+  }
+
+  function computeStaticCounts(books) {
+    let downloaded = 0;
+    let pending = 0;
+    let err = 0;
+    let audio = 0;
+    let epub = 0;
+    for (const b of books) {
+      if (b.status === "downloaded") downloaded += 1;
+      else if (b.status === "error" || b.status === "no_link" || Boolean(b.error)) err += 1;
+      else pending += 1;
+      if (b.audio_url || (Array.isArray(b.audio_urls) && b.audio_urls.length)) audio += 1;
+      if (b.epub_url || b.epub_download_url || b.epub_drive_url || b.epub_drive_id) epub += 1;
+    }
+    return {
+      total_books: books.length,
+      downloaded_books: downloaded,
+      host_downloaded_books: 0,
+      pending_books: pending,
+      error_books: err,
+      audio_books: audio,
+      epub_books: epub,
+    };
+  }
+
+  function computeStaticCategories(books) {
+    const map = new Map();
+    for (const b of books) {
+      const cat = getStaticBookCategory(b);
+      let entry = map.get(cat);
+      if (!entry) {
+        entry = { name: cat, total: 0, done: 0, host_done: 0, pending: 0, error: 0 };
+        map.set(cat, entry);
+      }
+      entry.total += 1;
+      if (b.status === "downloaded") entry.done += 1;
+      else if (b.status === "error" || b.status === "no_link" || Boolean(b.error)) entry.error += 1;
+      else entry.pending += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "vi"));
+  }
+
+  function filterStaticBooks(books, category, status, q) {
+    const nq = normalizeSearchText(q);
+    return books.filter((b) => {
+      const cat = getStaticBookCategory(b);
+      if (category && category !== "all" && cat !== category) return false;
+      if (status && status !== "all") {
+        if (status === "downloaded" && b.status !== "downloaded") return false;
+        if (status === "host_ready") return false;
+        if (status === "pending" && (b.status === "downloaded" || b.status === "error" || b.status === "no_link" || Boolean(b.error))) return false;
+        if (status === "error" && !(b.status === "error" || b.status === "no_link" || Boolean(b.error))) return false;
+        if (status === "audio" && !(b.audio_url || (Array.isArray(b.audio_urls) && b.audio_urls.length))) return false;
+        if (status === "epub" && !(b.epub_url || b.epub_download_url || b.epub_drive_url || b.epub_drive_id)) return false;
+        if (status === "google_docs" && !["google_docs", "google_sheets", "google_drive", "google_drive_folder", "manual", "direct"].includes(b.source_type || "")) return false;
+      }
+      if (nq) {
+        const hay = normalizeSearchText(`${b.title || ""} ${b.raw_title || ""} ${b.author || ""} ${b.id || ""} ${cat}`);
+        if (!hay.includes(nq)) return false;
+      }
+      return true;
+    });
+  }
+
+  function parseManualContentInBrowser(rawContent, category) {
+    const cleanCat = sanitizeLocalName(category || "01 Nội Khoa");
+    const results = [];
+    const seen = new Set();
+
+    const addItem = (titleRaw, linkRaw, thumbRaw = "") => {
+      const url = safeHref(unwrapGoogleRedirect(linkRaw));
+      if (!url) return;
+      const driveId = /drive\.(?:usercontent\.)?google\.com/i.test(url) ? extractDriveIdBrowser(url) : "";
+      const key = driveId || url;
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      let title = String(titleRaw || "").replace(/\s+/g, " ").trim();
+      if (!title || /^(xem ngay|tải ngay|download|link|mở|view)$/i.test(title)) {
+        title = driveId ? `Tài liệu Drive ${driveId.slice(0, 8)}` : `Tài liệu ${results.length + 1}`;
+      }
+      const cleanName = sanitizeLocalName(title);
+      const fileName = /\.[a-z0-9]{2,5}$/i.test(cleanName) ? cleanName : `${cleanName}.pdf`;
+      const driveView = driveId ? `https://drive.google.com/file/d/${driveId}/view` : "";
+      const downloadUrl = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : url;
+
+      results.push({
+        id: `m_${driveId ? driveId.slice(0, 12) : Math.abs(Array.from(key).reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 0)).toString(36)}`,
+        title: title.replace(/\.(pdf|epub|docx?|zip|rar|mp3)$/i, ""),
+        raw_title: title,
+        author: "",
+        category: cleanCat,
+        drive_dest: cleanCat,
+        source_type: "manual",
+        drive_id: driveId,
+        drive_url: driveView,
+        download_url: downloadUrl,
+        detail_url: driveView || url,
+        thumb_url: safeHref(thumbRaw),
+        file_name: fileName,
+        status: "pending",
+        _user_added: true,
+      });
+    };
+
+    if (/<[a-z][\s\S]*>/i.test(rawContent)) {
+      const doc = new DOMParser().parseFromString(rawContent, "text/html");
+      const rows = Array.from(doc.querySelectorAll("tr"));
+      for (const tr of rows) {
+        const links = Array.from(tr.querySelectorAll("a[href]"))
+          .map((a) => ({ href: unwrapGoogleRedirect(a.getAttribute("href") || ""), text: (a.textContent || "").trim() }))
+          .filter((x) => /^https?:\/\//i.test(x.href) && !/docs\.google\.com\/document/i.test(x.href));
+        if (!links.length) continue;
+
+        const cells = Array.from(tr.querySelectorAll("td, th")).map((c) => (c.textContent || "").replace(/\s+/g, " ").trim());
+        const img = tr.querySelector("img[src]");
+        const thumb = img ? img.getAttribute("src") || "" : "";
+        let title = "";
+        for (const txt of cells) {
+          if (!txt || /^\d{1,4}\.?$/.test(txt)) continue;
+          if (/^(stt|tên file|ảnh trang đầu|xem ngay|qr|link|tải về)$/i.test(txt)) continue;
+          if (/^https?:\/\//i.test(txt)) continue;
+          title = txt;
+          break;
+        }
+        const preferred = links.find((x) => /drive\.(?:usercontent\.)?google\.com/i.test(x.href)) || links[0];
+        addItem(title || preferred.text, preferred.href, thumb);
+      }
+
+      if (!results.length) {
+        for (const a of Array.from(doc.querySelectorAll("a[href]"))) {
+          const href = unwrapGoogleRedirect(a.getAttribute("href") || "");
+          if (!/^https?:\/\//i.test(href)) continue;
+          addItem(a.textContent || "", href);
+        }
+      }
+    }
+
+    if (!results.length) {
+      const lines = String(rawContent || "").split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+        if (!urlMatch) continue;
+        const url = urlMatch[0];
+        const titlePart = trimmed
+          .replace(url, "")
+          .replace(/[|;\t]+/g, " ")
+          .replace(/^\d+[\.\)\-\s]+/, "")
+          .trim();
+        addItem(titlePart, url);
+      }
+    }
+    return results;
+  }
+
+  function showStaticHostNotice(sourceUrl = "", emphasize = false) {
+    if (!elStaticHostNotice) return;
+    elStaticHostNotice.hidden = false;
+    const safeSrc = safeHref(sourceUrl);
+    if (elBtnOpenSourceToCopy) {
+      if (safeSrc) {
+        elBtnOpenSourceToCopy.href = safeSrc;
+        elBtnOpenSourceToCopy.hidden = false;
+      } else {
+        elBtnOpenSourceToCopy.hidden = true;
+      }
+    }
+    if (emphasize) {
+      elStaticHostNotice.classList.remove("highlight");
+      void elStaticHostNotice.offsetWidth;
+      elStaticHostNotice.classList.add("highlight");
+      elStaticHostNotice.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setTimeout(() => elStaticHostNotice.classList.remove("highlight"), 2200);
+    }
+  }
+
+  function refreshStaticUi() {
+    const c = computeStaticCounts(staticBooks);
+    if (elHeaderTotalCount) elHeaderTotalCount.textContent = c.total_books.toLocaleString("vi-VN");
+    if (elHeaderHostCount) elHeaderHostCount.textContent = "0";
+    if (elSidebarPendingCount) elSidebarPendingCount.textContent = c.pending_books.toLocaleString("vi-VN");
+    if (elHeaderPendingBadge) elHeaderPendingBadge.textContent = c.pending_books.toLocaleString("vi-VN");
+    if (elHeaderAudioCount) elHeaderAudioCount.textContent = c.audio_books.toLocaleString("vi-VN");
+    if (elHeaderEpubCount) elHeaderEpubCount.textContent = c.epub_books.toLocaleString("vi-VN");
+    if (elSidebarErrorCount) elSidebarErrorCount.textContent = c.error_books.toLocaleString("vi-VN");
+
+    categoriesCache = computeStaticCategories(staticBooks);
+    renderCategoryDropdown();
+
+    if (elFolderSelect) {
+      const cur = elInputDriveDest.value.trim();
+      elFolderSelect.innerHTML =
+        '<option value="">-- Tự đặt / Chọn danh mục --</option>' +
+        categoriesCache
+          .map(
+            (cat) =>
+              `<option value="${escapeHtml(cat.name)}" ${cat.name === cur ? "selected" : ""}>${escapeHtml(cat.name)} (${cat.total})</option>`
+          )
+          .join("");
+    }
+
+    savedLinks = staticLinks.slice();
+    if (elSubtabSavedLinksCount) elSubtabSavedLinksCount.textContent = savedLinks.length.toLocaleString("vi-VN");
+    if (currentView === "saved") {
+      if (currentSubTab === "saved_links") renderSavedLinks();
+      else void fetchBooks();
+    }
+  }
+
+  async function enterStaticMode(sourceUrl = "") {
+    staticMode = true;
+    hostConnected = false;
+    await ensureStaticDataLoaded();
+    if (elTaskBadge) elTaskBadge.className = "status-dot idle";
+    if (elTaskText) {
+      elTaskText.textContent = `Chế độ Web Tĩnh (${staticBooks.length.toLocaleString("vi-VN")} tài liệu sẵn có) — dùng ô Dán Bảng bên dưới hoặc kết nối Host Node.js để quét tự động.`;
+    }
+    showStaticHostNotice(sourceUrl, false);
+    refreshStaticUi();
+    updateExportLinks();
+  }
+
+  function exportStaticFile(format) {
+    const filtered = filterStaticBooks(
+      staticBooks,
+      selectedCategory,
+      currentSubTab === "saved_links" ? "all" : currentSubTab,
+      searchQuery
+    );
+    let blob;
+    let filename;
+    if (format === "csv") {
+      const csvEsc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = ["STT", "ID", "Tên tài liệu", "Danh mục", "Link Drive", "Link Tải", "Tên file", "Trạng thái"];
+      const rows = filtered.map((b, i) =>
+        [
+          i + 1,
+          b.id,
+          b.raw_title || b.title,
+          getStaticBookCategory(b),
+          b.drive_url || (b.drive_id ? `https://drive.google.com/file/d/${b.drive_id}/view` : ""),
+          b.download_url || b.direct_pdf_url || "",
+          b.file_name || "",
+          b.status || "",
+        ]
+          .map(csvEsc)
+          .join(",")
+      );
+      blob = new Blob(["\uFEFF" + [header.map(csvEsc).join(","), ...rows].join("\r\n")], {
+        type: "text/csv;charset=utf-8",
+      });
+      filename = "thu-vien-pdf-links.csv";
+    } else {
+      const rowsHtml = filtered
+        .map(
+          (b, i) =>
+            `<tr><td>${i + 1}</td><td>${escapeHtml(b.id)}</td><td>${escapeHtml(b.raw_title || b.title)}</td><td>${escapeHtml(getStaticBookCategory(b))}</td><td>${escapeHtml(b.drive_url || (b.drive_id ? `https://drive.google.com/file/d/${b.drive_id}/view` : ""))}</td><td>${escapeHtml(b.download_url || b.direct_pdf_url || "")}</td><td>${escapeHtml(b.file_name || "")}</td><td>${escapeHtml(b.status || "")}</td></tr>`
+        )
+        .join("");
+      const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"></head><body><table border="1"><thead><tr><th>STT</th><th>ID</th><th>Tên tài liệu</th><th>Danh mục</th><th>Link Drive</th><th>Link Tải</th><th>Tên file</th><th>Trạng thái</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
+      blob = new Blob(["\uFEFF" + html], { type: "application/vnd.ms-excel;charset=utf-8" });
+      filename = "thu-vien-pdf-links.xls";
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(`Đã xuất ${filtered.length.toLocaleString("vi-VN")} tài liệu ra ${filename}.`);
   }
 
   function updateExportLinks() {
@@ -564,10 +1021,15 @@
       status: currentSubTab === "saved_links" ? "all" : currentSubTab,
       q: searchQuery,
     }).toString();
-    if (elBtnExportCsv) elBtnExportCsv.href = `/api/export/csv?${qs}`;
-    if (elBtnExportExcel) elBtnExportExcel.href = `/api/export/excel?${qs}`;
+    if (elBtnExportCsv) elBtnExportCsv.href = staticMode ? "#export-csv" : apiUrl(`/api/export/csv?${qs}`);
+    if (elBtnExportExcel) elBtnExportExcel.href = staticMode ? "#export-xls" : apiUrl(`/api/export/excel?${qs}`);
     if (elBtnZipCategory) {
-      elBtnZipCategory.href = `/api/files/zip?category=${encodeURIComponent(selectedCategory)}`;
+      elBtnZipCategory.href = apiUrl(`/api/files/zip?category=${encodeURIComponent(selectedCategory)}`);
+      elBtnZipCategory.hidden = staticMode;
+    }
+    if (elBtnExportZipTop) {
+      elBtnExportZipTop.href = apiUrl(`/api/files/zip?category=all`);
+      elBtnExportZipTop.hidden = staticMode;
     }
   }
 
@@ -744,9 +1206,12 @@
               : '<span class="tag tag-pending">Chờ tải</span>';
 
         const driveHref = safeHref(b.drive_url || (b.drive_id ? `https://drive.google.com/file/d/${b.drive_id}/view` : ""));
+        const directDriveDownload = b.drive_id ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(b.drive_id)}` : "";
+        const staticDlHref = safeHref(directDriveDownload || b.download_url || b.direct_pdf_url || driveHref);
         const detailHref = safeHref(b.detail_url);
         const thumbHref = safeHref(b.thumb_url);
-        const dlHref = `/api/files/download/${encodeURIComponent(b.id)}`;
+        const dlHref = staticMode ? staticDlHref : apiUrl(`/api/files/download/${encodeURIComponent(b.id)}`);
+        const catLabel = b.category || getStaticBookCategory(b);
 
         return `
           <article class="book-card">
@@ -762,16 +1227,22 @@
                 <div class="book-badges">
                   ${statusTag}
                   <span class="tag tag-docs">${escapeHtml(formatSourceLabel(b.source_type))}</span>
-                  <span class="tag">${escapeHtml(b.category)}</span>
+                  <span class="tag">${escapeHtml(catLabel)}</span>
                 </div>
               </div>
             </div>
             ${b.error ? `<div class="book-error-msg">${escapeHtml(b.error)}</div>` : ""}
             <div class="book-actions">
-              <a class="btn btn-green btn-xs" href="${escapeHtml(dlHref)}" data-direct-download-id="${escapeHtml(b.id)}" data-direct-download-name="${escapeHtml(b.file_name || `${b.title}.pdf`)}" data-direct-download-cat="${escapeHtml(b.category)}">⬇ Tải về máy</a>
+              ${
+                dlHref
+                  ? staticMode
+                    ? `<a class="btn btn-green btn-xs" href="${escapeHtml(dlHref)}" target="_blank" rel="noopener noreferrer">⬇ Tải trực tiếp</a>`
+                    : `<a class="btn btn-green btn-xs" href="${escapeHtml(dlHref)}" data-direct-download-id="${escapeHtml(b.id)}" data-direct-download-name="${escapeHtml(b.file_name || `${b.title}.pdf`)}" data-direct-download-cat="${escapeHtml(catLabel)}">⬇ Tải về máy</a>`
+                  : ""
+              }
               ${driveHref ? `<a class="btn btn-secondary btn-xs" href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer">Mở Drive</a>` : ""}
               ${detailHref && detailHref !== driveHref ? `<a class="btn btn-outline btn-xs" href="${escapeHtml(detailHref)}" target="_blank" rel="noopener noreferrer">Nguồn</a>` : ""}
-              <button type="button" class="btn btn-outline btn-xs" data-retry-id="${escapeHtml(b.id)}">🔄 Tải lại</button>
+              ${staticMode ? "" : `<button type="button" class="btn btn-outline btn-xs" data-retry-id="${escapeHtml(b.id)}">🔄 Tải lại</button>`}
               <button type="button" class="btn btn-outline btn-xs" data-paste-link-id="${escapeHtml(b.id)}" data-paste-link-title="${escapeHtml(b.title || b.raw_title)}">🔗 Dán link</button>
             </div>
           </article>
@@ -802,6 +1273,44 @@
   }
 
   async function fetchBooks() {
+    if (staticMode) {
+      await ensureStaticDataLoaded();
+      const scopeBooks = filterStaticBooks(staticBooks, selectedCategory, "all", "");
+      const c = computeStaticCounts(scopeBooks);
+      const filtered = filterStaticBooks(
+        staticBooks,
+        selectedCategory,
+        currentSubTab === "saved_links" ? "all" : currentSubTab,
+        searchQuery
+      );
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.max(1, Math.min(currentPage, totalPages));
+      currentPage = safePage;
+      lastItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+      renderBookCards(lastItems);
+      renderPagination(safePage, totalPages);
+
+      if (elResultSummary) {
+        elResultSummary.textContent = `${total.toLocaleString("vi-VN")} kết quả • Trang ${safePage}/${totalPages}`;
+      }
+      if (elStatTotal) elStatTotal.textContent = (c.total_books || 0).toLocaleString("vi-VN");
+      if (elStatHostReady) elStatHostReady.textContent = "0";
+      if (elStatDownloaded) elStatDownloaded.textContent = (c.downloaded_books || 0).toLocaleString("vi-VN");
+      if (elStatPending) elStatPending.textContent = (c.pending_books || 0).toLocaleString("vi-VN");
+      if (elStatError) elStatError.textContent = (c.error_books || 0).toLocaleString("vi-VN");
+      if (elStatMedia) elStatMedia.textContent = `${c.audio_books || 0} / ${c.epub_books || 0}`;
+
+      if (elSubtabAllCount) elSubtabAllCount.textContent = (c.total_books || 0).toLocaleString("vi-VN");
+      if (elSubtabHostCount) elSubtabHostCount.textContent = "0";
+      if (elSubtabDoneCount) elSubtabDoneCount.textContent = (c.downloaded_books || 0).toLocaleString("vi-VN");
+      if (elSubtabPendingCount) elSubtabPendingCount.textContent = (c.pending_books || 0).toLocaleString("vi-VN");
+      if (elSubtabErrorCount) elSubtabErrorCount.textContent = (c.error_books || 0).toLocaleString("vi-VN");
+      if (elSubtabAudioCount) elSubtabAudioCount.textContent = (c.audio_books || 0).toLocaleString("vi-VN");
+      if (elSubtabEpubCount) elSubtabEpubCount.textContent = (c.epub_books || 0).toLocaleString("vi-VN");
+      return;
+    }
+
     try {
       const qs = new URLSearchParams({
         category: selectedCategory,
@@ -835,13 +1344,23 @@
       if (elSubtabAudioCount) elSubtabAudioCount.textContent = (c.audio_books || 0).toLocaleString("vi-VN");
       if (elSubtabEpubCount) elSubtabEpubCount.textContent = (c.epub_books || 0).toLocaleString("vi-VN");
     } catch (err) {
+      if (err && err.isStatic) {
+        await enterStaticMode();
+        await fetchBooks();
+        return;
+      }
       showToast(err.message || "Không thể tải danh sách sách.");
     }
   }
 
   async function pollStatus() {
+    if (staticMode) return;
     try {
       const st = await apiJson("/api/status");
+      const justConnected = !hostConnected;
+      hostConnected = true;
+      if (elStaticHostNotice) elStaticHostNotice.hidden = true;
+
       if (elHeaderTotalCount) elHeaderTotalCount.textContent = (st.total_books || 0).toLocaleString("vi-VN");
       if (elHeaderHostCount) elHeaderHostCount.textContent = (st.host_downloaded_books || 0).toLocaleString("vi-VN");
       if (elSidebarPendingCount) elSidebarPendingCount.textContent = (st.pending_books || 0).toLocaleString("vi-VN");
@@ -866,6 +1385,14 @@
         elTaskProgressWrap.hidden = true;
       }
 
+      if (justConnected) {
+        updateExportLinks();
+        void Promise.all([loadCategories(), loadFolders(), loadSavedLinks()]);
+        if (currentView === "saved") {
+          void fetchBooks();
+        }
+      }
+
       if (wasRunning && !st.running) {
         await Promise.all([loadCategories(), loadFolders(), loadSavedLinks()]);
         if (currentView === "saved") {
@@ -882,18 +1409,32 @@
         }
       }
       wasRunning = Boolean(st.running);
-    } catch {
+    } catch (err) {
+      hostConnected = false;
+      if (err && err.isStatic) {
+        await enterStaticMode();
+        return;
+      }
       if (elTaskText) elTaskText.textContent = "Đang kết nối lại máy chủ host...";
     }
   }
 
   // Event listeners
-  elInputUrl?.addEventListener("input", () => detectUrlBadge(elInputUrl.value));
+  elInputUrl?.addEventListener("input", () => {
+    detectUrlBadge(elInputUrl.value);
+    updateLocalPathPreview();
+  });
+
+  elInputDriveDest?.addEventListener("input", () => updateLocalPathPreview());
+  elChkCreateSubfolder?.addEventListener("change", () => updateLocalPathPreview());
 
   elFolderSelect?.addEventListener("change", () => {
     if (elFolderSelect.value) {
       elInputDriveDest.value = elFolderSelect.value;
+    } else {
+      elInputDriveDest.value = "";
     }
+    updateLocalPathPreview();
   });
 
   elBtnAutoCreateFolder?.addEventListener("click", async () => {
@@ -923,15 +1464,57 @@
     }
   });
 
+  async function handleStaticCrawlSubmit(rawUrl, rawDest) {
+    await enterStaticMode(rawUrl);
+    const cleanUrl = safeHref(unwrapGoogleRedirect(rawUrl));
+    const catName = sanitizeLocalName(rawDest || "01 Nội Khoa");
+
+    // Direct Drive file or direct PDF/EPUB/ZIP/MP3 URL works 100% client-side without backend!
+    const isDriveSingleFile =
+      /drive\.(?:usercontent\.)?google\.com/i.test(cleanUrl) &&
+      !/\/folders\//i.test(cleanUrl) &&
+      Boolean(extractDriveIdBrowser(cleanUrl));
+    const isDirectFile = /\.(pdf|epub|docx?|xlsx?|pptx?|zip|rar|mp3|m4a)(?:[?#]|$)/i.test(cleanUrl);
+
+    if (isDriveSingleFile || isDirectFile) {
+      const items = parseManualContentInBrowser(cleanUrl, catName);
+      if (items.length) {
+        const byId = new Map(staticBooks.map((b) => [String(b.id), b]));
+        for (const it of items) byId.set(String(it.id), it);
+        staticBooks = Array.from(byId.values());
+        saveStaticExtras();
+        refreshStaticUi();
+        selectCategory(catName);
+        showToast(`Đã thêm file vào danh mục "${catName}" — bấm "⬇ Tải trực tiếp" để tải ngay.`);
+        return;
+      }
+    }
+
+    if (rawDest && elManualCategory) {
+      elManualCategory.value = catName;
+    }
+    showStaticHostNotice(cleanUrl, true);
+    showToast("Web tĩnh (GitHub Pages) chặn POST (405). Hãy bấm mở link để Copy & dán vào ô bên dưới, hoặc kết nối Host Node.js.");
+  }
+
   elCrawlForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const rawUrl = elInputUrl.value.trim();
+    const rawDest = elInputDriveDest.value.trim();
+    if (!rawUrl) return;
+
+    if (staticMode) {
+      await handleStaticCrawlSubmit(rawUrl, rawDest);
+      return;
+    }
+
     try {
       const data = await apiJson("/api/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          url: elInputUrl.value.trim(),
-          drive_dest: elInputDriveDest.value.trim(),
+          url: rawUrl,
+          drive_dest: rawDest,
           start_page: Number(elInputStartPage.value || 1),
           end_page: Number(elInputEndPage.value || 0),
           workers: Number(elInputWorkers.value || 6),
@@ -942,23 +1525,58 @@
       showToast(data.message || "Đã bắt đầu quét link.");
       void pollStatus();
     } catch (err) {
+      if (err && (err.isStatic || err.status === 405 || err.status === 404)) {
+        await handleStaticCrawlSubmit(rawUrl, rawDest);
+        return;
+      }
       showToast(err.message);
     }
   });
 
   elBtnSaveLinkOnly?.addEventListener("click", async () => {
+    const rawUrl = elInputUrl.value.trim();
+    const rawDest = elInputDriveDest.value.trim() || "01 Nội Khoa";
+    if (!rawUrl) {
+      showToast("Vui lòng nhập đường link trước.");
+      return;
+    }
+    const saveLocally = async () => {
+      await ensureStaticDataLoaded();
+      const idx = staticLinks.findIndex((x) => x.url === rawUrl);
+      const entry = {
+        id: String(Date.now()),
+        url: rawUrl,
+        label: rawDest,
+        drive_dest: rawDest,
+        source_type: /docs\.google\.com\/document/i.test(rawUrl) ? "google_docs" : "direct",
+        status: "saved",
+        updated_at: new Date().toISOString().slice(0, 19).replace("T", " "),
+      };
+      if (idx >= 0) staticLinks[idx] = { ...staticLinks[idx], ...entry };
+      else staticLinks.unshift(entry);
+      saveStaticExtras();
+      refreshStaticUi();
+      showToast("Đã lưu link vào bộ nhớ trình duyệt.");
+    };
+
+    if (staticMode) {
+      await saveLocally();
+      return;
+    }
     try {
       await apiJson("/api/links", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: elInputUrl.value.trim(),
-          drive_dest: elInputDriveDest.value.trim(),
-        }),
+        body: JSON.stringify({ url: rawUrl, drive_dest: rawDest }),
       });
       await loadSavedLinks();
       showToast("Đã lưu link vào danh sách.");
     } catch (err) {
+      if (err && (err.isStatic || err.status === 405)) {
+        await enterStaticMode(rawUrl);
+        await saveLocally();
+        return;
+      }
       showToast(err.message);
     }
   });
@@ -1090,11 +1708,39 @@
     elPasteDetectInfo.className = "source-pill subtle";
   });
 
+  async function handleStaticManualImport(payloadContent, categoryName) {
+    await ensureStaticDataLoaded();
+    const extracted = parseManualContentInBrowser(payloadContent, categoryName);
+    if (!extracted.length) {
+      showToast("Không tìm thấy đường link tải nào trong nội dung đã dán. Hãy bôi đen cả cột 'Xem ngay' trên Google Docs rồi Ctrl+C.");
+      return;
+    }
+    const byId = new Map(staticBooks.map((b) => [String(b.id), b]));
+    for (const item of extracted) {
+      byId.set(String(item.id), item);
+    }
+    staticBooks = Array.from(byId.values());
+    saveStaticExtras();
+    refreshStaticUi();
+
+    elManualContent.value = "";
+    capturedPastedHtml = "";
+    elPasteDetectInfo.textContent = `✓ Đã tách ${extracted.length} tài liệu ngay trên trình duyệt`;
+    elPasteDetectInfo.className = "source-pill detected-docs";
+    selectCategory(extracted[0].category);
+    showToast(`Đã tách thành công ${extracted.length} file vào danh mục "${extracted[0].category}" (chạy 100% không cần server)!`);
+  }
+
   elManualForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const payloadContent = capturedPastedHtml || elManualContent.value.trim();
+    const catName = elManualCategory.value.trim() || "01 Nội Khoa";
     if (!payloadContent) {
       showToast("Vui lòng dán bảng Google Docs hoặc danh sách link trước.");
+      return;
+    }
+    if (staticMode) {
+      await handleStaticManualImport(payloadContent, catName);
       return;
     }
     try {
@@ -1103,7 +1749,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           content: payloadContent,
-          category: elManualCategory.value.trim() || "01 Nội Khoa",
+          category: catName,
           auto_download: elManualAutoDownload.checked,
           workers: Number(elInputWorkers.value || 6),
         }),
@@ -1116,8 +1762,62 @@
       selectCategory(data.category);
       void pollStatus();
     } catch (err) {
+      if (err && (err.isStatic || err.status === 405 || err.status === 404)) {
+        await enterStaticMode();
+        await handleStaticManualImport(payloadContent, catName);
+        return;
+      }
       showToast(err.message);
     }
+  });
+
+  // Static-host notice actions (optional Node.js Host connector + jump to manual paste)
+  elBtnJumpToManualPaste?.addEventListener("click", () => {
+    elManualContent?.scrollIntoView({ behavior: "smooth", block: "center" });
+    elManualContent?.focus();
+  });
+
+  elBtnConnectApiBase?.addEventListener("click", async () => {
+    const raw = (elInputApiBaseUrl?.value || "").trim().replace(/\/+$/, "");
+    if (!raw || !/^https?:\/\//i.test(raw)) {
+      showToast("Vui lòng nhập địa chỉ Host hợp lệ (bắt đầu bằng https:// hoặc http://).");
+      return;
+    }
+    apiBase = raw;
+    localStorage.setItem(LS_API_BASE, apiBase);
+    if (elBtnClearApiBase) elBtnClearApiBase.hidden = false;
+    staticMode = false;
+    hostConnected = false;
+    showToast(`Đang kiểm tra kết nối tới ${apiBase}...`);
+    await pollStatus();
+    if (hostConnected) {
+      showToast("✓ Đã kết nối thành công tới Host Node.js! Có thể quét & tải tự động.");
+    } else {
+      showToast("Không kết nối được tới địa chỉ Host này — quay lại Chế Độ Web Tĩnh.");
+    }
+  });
+
+  elBtnClearApiBase?.addEventListener("click", () => {
+    apiBase = "";
+    localStorage.removeItem(LS_API_BASE);
+    if (elInputApiBaseUrl) elInputApiBaseUrl.value = "";
+    if (elBtnClearApiBase) elBtnClearApiBase.hidden = true;
+    staticMode = false;
+    hostConnected = false;
+    void pollStatus();
+    showToast("Đã ngắt địa chỉ Host tùy chỉnh.");
+  });
+
+  elBtnExportCsv?.addEventListener("click", (e) => {
+    if (!staticMode) return;
+    e.preventDefault();
+    exportStaticFile("csv");
+  });
+
+  elBtnExportExcel?.addEventListener("click", (e) => {
+    if (!staticMode) return;
+    e.preventDefault();
+    exportStaticFile("xls");
   });
 
   // Header navigation
@@ -1235,14 +1935,20 @@
     }
     const delBtn = e.target.closest("[data-delete-link-id]");
     if (delBtn) {
+      const delId = delBtn.dataset.deleteLinkId;
+      const delUrl = delBtn.dataset.deleteLinkUrl;
+      if (staticMode) {
+        staticLinks = staticLinks.filter((x) => String(x.id) !== String(delId) && x.url !== delUrl);
+        saveStaticExtras();
+        refreshStaticUi();
+        showToast("Đã xóa link khỏi danh sách lưu.");
+        return;
+      }
       try {
         await apiJson("/api/links/delete", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: delBtn.dataset.deleteLinkId,
-            url: delBtn.dataset.deleteLinkUrl,
-          }),
+          body: JSON.stringify({ id: delId, url: delUrl }),
         });
         await loadSavedLinks();
         showToast("Đã xóa link khỏi danh sách lưu.");
@@ -1253,6 +1959,11 @@
   });
 
   elBtnRescanDownloadAllErrors?.addEventListener("click", async () => {
+    if (staticMode) {
+      showStaticHostNotice("", true);
+      showToast("Tính năng quét hàng loạt cần Host Node.js. Bạn có thể kết nối Host hoặc dán link trực tiếp cho từng cuốn.");
+      return;
+    }
     try {
       const data = await apiJson("/api/rescan-download-errors", {
         method: "POST",
@@ -1335,6 +2046,25 @@
     const customUrl = elRetryModalUrlInput.value.trim();
     if (!customUrl) {
       showToast("Vui lòng dán đường link tải hợp lệ.");
+      return;
+    }
+    if (staticMode) {
+      const book = staticBooks.find((b) => String(b.id) === String(retryModalBookId));
+      if (book) {
+        const driveId = /drive\.(?:usercontent\.)?google\.com/i.test(customUrl) ? extractDriveIdBrowser(customUrl) : "";
+        book.download_url = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : customUrl;
+        if (driveId) {
+          book.drive_id = driveId;
+          book.drive_url = `https://drive.google.com/file/d/${driveId}/view`;
+        }
+        book.status = "pending";
+        book.error = "";
+        book._user_added = true;
+        saveStaticExtras();
+        refreshStaticUi();
+      }
+      elRetryModal.hidden = true;
+      showToast("Đã lưu link tải mới cho tài liệu.");
       return;
     }
     elBtnRetryModalSubmit.disabled = true;

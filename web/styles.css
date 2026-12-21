@@ -428,6 +428,27 @@ body {
   font-size: 13.5px;
 }
 
+.local-path-preview {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  border-radius: 7px;
+  padding: 6px 10px;
+  line-height: 1.45;
+}
+
+.local-path-preview.active {
+  color: #d1fae5;
+  background: rgba(6, 78, 59, 0.35);
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.local-path-preview code {
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
 .local-folder-options {
   display: flex;
   flex-wrap: wrap;
@@ -486,6 +507,67 @@ body {
   margin-top: 0;
   margin-bottom: 14px;
   border-color: rgba(16, 185, 129, 0.45);
+}
+
+.static-host-notice {
+  margin-top: 12px;
+  padding: 13px 15px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(96, 165, 250, 0.42);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.static-host-notice.highlight {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.24);
+}
+
+.static-host-notice-head {
+  font-size: 12.5px;
+  color: #bfdbfe;
+  line-height: 1.5;
+}
+
+.static-host-notice-head p {
+  margin-top: 4px;
+  color: #e2e8f0;
+}
+
+.static-host-notice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.static-host-api-row {
+  display: flex;
+  flex: 1 1 320px;
+  gap: 6px;
+  align-items: center;
+}
+
+.static-host-api-row input {
+  flex: 1;
+  min-width: 180px;
+  padding: 7px 10px;
+  background: #0f172a;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+
+.static-host-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* FORM */
