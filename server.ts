@@ -731,6 +731,35 @@ app.post("/api/folders/create", (req, res) => {
   }
 });
 
+// Compatibility routes so stale cached browsers never receive 404 / "internal server error"
+app.post("/api/folders/browse", (req, res) => {
+  const body = req.body || {};
+  const current = extractCategoryFromInput(String(body.initial_dir || body.drive_dest || DEFAULT_CATEGORY));
+  res.json({
+    ok: true,
+    mode: "browser_picker",
+    path: current,
+    name: current,
+    message: "Ứng dụng chạy trực tiếp trên host — hãy bấm nút Chọn Thư Mục (Máy Tính / Drive) trên trình duyệt (mở tab riêng nếu đang trong khung xem trước).",
+    folders: listHostFolders(getBooks()),
+  });
+});
+
+app.post("/api/open-folder", (req, res) => {
+  const body = req.body || {};
+  const category = extractCategoryFromInput(String(body.drive_dest || body.category || DEFAULT_CATEGORY));
+  res.json({
+    ok: true,
+    mode: "host",
+    path: category,
+    message: "Tài liệu lưu trên host có thể tải trực tiếp vào thư mục máy tính / Drive hoặc tải file ZIP ngay trên trình duyệt.",
+  });
+});
+
+app.post("/api/saved-drive-link", (_req, res) => {
+  res.json({ ok: true, drive_url: "" });
+});
+
 app.post("/api/resume-crawl", (req, res) => {
   const body = req.body || {};
   const cp = readCrawlCheckpoint();
@@ -1087,16 +1116,22 @@ app.get("/api/export/excel", (req, res) => {
 // Static web UI (runs directly on host — no start_web.bat required)
 app.use(
   express.static(WEB_DIR, {
+    etag: false,
+    lastModified: false,
     setHeaders: (res, filePath) => {
       if (/\.(html|js|css)$/i.test(filePath)) {
-        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
       }
     },
   })
 );
 
 app.get("/", (_req, res) => {
-  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
   res.sendFile(path.join(WEB_DIR, "index.html"));
 });
 

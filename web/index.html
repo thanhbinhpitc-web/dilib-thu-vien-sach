@@ -13,7 +13,7 @@
     property="og:description"
     content="Quét bảng link Google Docs (như 01 Nội Khoa), Google Sheets, Google Drive và dilib.vn — tải trực tiếp từng file hoặc nén ZIP ngay trên trình duyệt."
   />
-  <link rel="stylesheet" href="styles.css?v=20261220" />
+  <link rel="stylesheet" href="styles.css?v=20261221" />
 </head>
 <body>
   <header class="hero">
@@ -117,6 +117,24 @@
           <button id="btnRestoreLocalFolder" type="button" class="btn btn-secondary btn-xs" hidden>🔓 Kết nối lại thư mục cũ</button>
           <button id="btnClearLocalFolder" type="button" class="btn btn-outline btn-xs" hidden>Bỏ chọn</button>
           <button id="btnStopLocalSave" type="button" class="btn btn-danger btn-xs" hidden>⏹ Dừng lưu về máy</button>
+          <input id="fallbackFolderInput" type="file" webkitdirectory directory multiple hidden />
+        </div>
+      </div>
+
+      <div id="localFolderNotice" class="local-folder-notice" hidden>
+        <div class="local-folder-notice-body">
+          <strong>⚠️ Trình duyệt đang chặn ghi thẳng vào ổ cứng / ổ Drive trong khung xem trước</strong>
+          <p id="localFolderNoticeText">
+            Để chọn thư mục bất kỳ trên ổ cứng (<code>D:\...</code>) hoặc ổ Google Drive cài trên máy (<code>L:\My Drive\...</code>) và ghi file tự động, hãy mở ứng dụng ở một tab Chrome/Edge riêng.
+          </p>
+        </div>
+        <div class="local-folder-notice-actions">
+          <a id="btnOpenStandaloneTab" href="./" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">
+            ↗ Mở tab riêng để chọn thư mục
+          </a>
+          <button id="btnPickFolderNameFallback" type="button" class="btn btn-outline btn-xs">
+            📁 Chỉ lấy tên thư mục làm danh mục
+          </button>
         </div>
       </div>
 
@@ -395,6 +413,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="app.js?v=20261220"></script>
+  <script src="app.js?v=20261221"></script>
 </body>
 </html>

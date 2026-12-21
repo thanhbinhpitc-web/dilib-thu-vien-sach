@@ -392,6 +392,12 @@ body {
   border-color: rgba(16, 185, 129, 0.4);
 }
 
+.source-pill.warning {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
 /* LOCAL HARD DRIVE / MOUNTED DRIVE FOLDER PICKER */
 .local-folder-bar {
   display: flex;
@@ -430,6 +436,46 @@ body {
 }
 
 .local-folder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.local-folder-notice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  margin-top: -6px;
+  margin-bottom: 14px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-radius: 10px;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.local-folder-notice.highlight {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.22);
+}
+
+.local-folder-notice-body {
+  flex: 1 1 360px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #fde68a;
+  line-height: 1.5;
+}
+
+.local-folder-notice-body p {
+  margin-top: 3px;
+  color: #e2e8f0;
+}
+
+.local-folder-notice-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

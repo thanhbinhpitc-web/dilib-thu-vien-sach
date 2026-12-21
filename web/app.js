@@ -63,6 +63,19 @@
   const elLocalSaveDot = document.getElementById("localSaveDot");
   const elLocalSaveText = document.getElementById("localSaveText");
   const elLocalSaveBar = document.getElementById("localSaveBar");
+  const elLocalFolderNotice = document.getElementById("localFolderNotice");
+  const elLocalFolderNoticeText = document.getElementById("localFolderNoticeText");
+  const elBtnOpenStandaloneTab = document.getElementById("btnOpenStandaloneTab");
+  const elBtnPickFolderNameFallback = document.getElementById("btnPickFolderNameFallback");
+  const elFallbackFolderInput = document.getElementById("fallbackFolderInput");
+
+  const isInIframe = (() => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
 
   let localDirHandle = null;
   let storedDirHandle = null;
@@ -230,13 +243,37 @@
       .slice(0, 150) || "Tai_lieu";
   }
 
+  function syncStandaloneTabLink() {
+    if (elBtnOpenStandaloneTab) {
+      elBtnOpenStandaloneTab.href = window.location.href;
+    }
+  }
+
+  function showLocalFolderNotice(customMessage, emphasize = false) {
+    syncStandaloneTabLink();
+    if (!elLocalFolderNotice) return;
+    if (customMessage && elLocalFolderNoticeText) {
+      elLocalFolderNoticeText.textContent = customMessage;
+    }
+    elLocalFolderNotice.hidden = false;
+    if (emphasize) {
+      elLocalFolderNotice.classList.remove("highlight");
+      void elLocalFolderNotice.offsetWidth;
+      elLocalFolderNotice.classList.add("highlight");
+      elLocalFolderNotice.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setTimeout(() => elLocalFolderNotice.classList.remove("highlight"), 2200);
+    }
+  }
+
   function updateLocalFolderUi() {
+    syncStandaloneTabLink();
     if (!elLocalFolderStatus) return;
     if (localDirHandle) {
       elLocalFolderStatus.textContent = `✓ Đang chọn: ${localDirHandle.name} (Ghi trực tiếp)`;
       elLocalFolderStatus.className = "source-pill detected-docs";
       if (elBtnRestoreLocalFolder) elBtnRestoreLocalFolder.hidden = true;
       if (elBtnClearLocalFolder) elBtnClearLocalFolder.hidden = false;
+      if (elLocalFolderNotice) elLocalFolderNotice.hidden = true;
     } else if (storedDirHandle) {
       elLocalFolderStatus.textContent = `Thư mục đã nhớ: ${storedDirHandle.name} (cần bấm kết nối lại)`;
       elLocalFolderStatus.className = "source-pill";
@@ -245,16 +282,29 @@
         elBtnRestoreLocalFolder.textContent = `🔓 Kết nối lại "${storedDirHandle.name}"`;
       }
       if (elBtnClearLocalFolder) elBtnClearLocalFolder.hidden = false;
+      if (elLocalFolderNotice) elLocalFolderNotice.hidden = !isInIframe;
     } else if (typeof window.showDirectoryPicker !== "function") {
-      elLocalFolderStatus.textContent = "Trình duyệt không hỗ trợ chọn thư mục trực tiếp (dùng Chrome/Edge)";
-      elLocalFolderStatus.className = "source-pill subtle";
+      elLocalFolderStatus.textContent = "Trình duyệt chưa hỗ trợ ghi trực tiếp (dùng Chrome/Edge hoặc tải ZIP)";
+      elLocalFolderStatus.className = "source-pill warning";
       if (elBtnRestoreLocalFolder) elBtnRestoreLocalFolder.hidden = true;
       if (elBtnClearLocalFolder) elBtnClearLocalFolder.hidden = true;
+      showLocalFolderNotice(
+        "Trình duyệt hiện tại không hỗ trợ chọn thư mục ghi trực tiếp. Hãy mở link bằng Chrome hoặc Edge trên máy tính để chọn thư mục ổ cứng / ổ Drive, hoặc tải từng file / tải ZIP bình thường."
+      );
+    } else if (isInIframe) {
+      elLocalFolderStatus.textContent = "Đang ở khung xem trước — bấm 'Mở tab riêng' để chọn thư mục máy tính / Drive";
+      elLocalFolderStatus.className = "source-pill warning";
+      if (elBtnRestoreLocalFolder) elBtnRestoreLocalFolder.hidden = true;
+      if (elBtnClearLocalFolder) elBtnClearLocalFolder.hidden = true;
+      showLocalFolderNotice(
+        "Chrome/Edge không cho phép chọn thư mục ổ cứng hoặc ổ Google Drive (L:\\My Drive\\...) khi đang nhúng trong khung xem trước. Bấm nút 'Mở tab riêng' bên cạnh để chọn thư mục ghi thẳng — không cần server nội bộ Windows."
+      );
     } else {
       elLocalFolderStatus.textContent = "Chưa chọn thư mục trên máy (tải mặc định qua trình duyệt)";
       elLocalFolderStatus.className = "source-pill subtle";
       if (elBtnRestoreLocalFolder) elBtnRestoreLocalFolder.hidden = true;
       if (elBtnClearLocalFolder) elBtnClearLocalFolder.hidden = true;
+      if (elLocalFolderNotice) elLocalFolderNotice.hidden = true;
     }
   }
 
@@ -273,7 +323,11 @@
 
   async function pickLocalFolder() {
     if (typeof window.showDirectoryPicker !== "function") {
-      showToast("Trình duyệt hiện tại không hỗ trợ chọn thư mục. Hãy mở bằng Chrome hoặc Edge.");
+      showLocalFolderNotice(
+        "Trình duyệt này không hỗ trợ chọn thư mục ghi trực tiếp. Hãy mở bằng Chrome hoặc Edge trên máy tính để ghi thẳng vào ổ cứng / ổ Drive.",
+        true
+      );
+      showToast("Hãy mở bằng Chrome hoặc Edge để chọn thư mục ghi trực tiếp.");
       return null;
     }
     try {
@@ -290,7 +344,11 @@
     } catch (err) {
       if (err && err.name === "AbortError") return null;
       if (err && err.name === "SecurityError") {
-        showToast("Hãy mở trang web ở tab riêng (ngoài khung nhúng) để trình duyệt cho phép chọn thư mục trên ổ cứng / ổ Drive.");
+        showLocalFolderNotice(
+          "Trình duyệt chặn chọn thư mục ổ cứng / ổ Drive trong khung xem trước. Hãy bấm nút 'Mở tab riêng để chọn thư mục' ngay bên cạnh để chọn thư mục trên máy tính hoặc ổ Google Drive (L:\\My Drive\\...).",
+          true
+        );
+        showToast("Hãy bấm 'Mở tab riêng để chọn thư mục' để cấp quyền lưu trực tiếp vào ổ cứng / ổ Drive.");
         return null;
       }
       showToast(`Không thể mở hộp thoại chọn thư mục: ${err?.message || err}`);
@@ -482,10 +540,20 @@
   }
 
   async function apiJson(url, options) {
-    const res = await fetch(url, options);
-    const data = await res.json().catch(() => ({}));
+    let res;
+    try {
+      res = await fetch(url, options);
+    } catch {
+      throw new Error("Không thể kết nối tới máy chủ host. Vui lòng tải lại trang hoặc kiểm tra mạng.");
+    }
+    const contentType = res.headers.get("content-type") || "";
+    const isJson = contentType.includes("application/json");
+    const data = isJson ? await res.json().catch(() => ({})) : {};
     if (!res.ok) {
-      throw new Error(data.error || `Lỗi HTTP ${res.status}`);
+      throw new Error(data.error || `Máy chủ host phản hồi lỗi (${res.status}).`);
+    }
+    if (!isJson) {
+      throw new Error("Trang đang chạy ở chế độ tĩnh (không có API host). Hãy mở đúng địa chỉ host của ứng dụng.");
     }
     return data;
   }
@@ -829,12 +897,13 @@
   });
 
   elBtnAutoCreateFolder?.addEventListener("click", async () => {
+    const requestedName = elInputNewFolderName.value.trim();
     try {
       const data = await apiJson("/api/folders/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: elInputNewFolderName.value.trim(),
+          name: requestedName,
           url: elInputUrl.value.trim(),
         }),
       });
@@ -843,7 +912,14 @@
       await loadFolders();
       showToast(`Đã tạo danh mục "${data.name}" trên host.`);
     } catch (err) {
-      showToast(err.message);
+      if (requestedName) {
+        const cleanName = sanitizeLocalName(requestedName);
+        elInputDriveDest.value = cleanName;
+        elInputNewFolderName.value = "";
+        showToast(`Đã đặt tên danh mục "${cleanName}".`);
+      } else {
+        showToast(err.message);
+      }
     }
   });
 
@@ -935,15 +1011,42 @@
   elBtnSaveCategoryToLocal?.addEventListener("click", () => void saveCategoryToLocalFolder(selectedCategory, false));
 
   elBtnPickLocalFolder?.addEventListener("click", () => void pickLocalFolder());
+  elBtnPickFolderNameFallback?.addEventListener("click", () => {
+    if (elFallbackFolderInput) {
+      elFallbackFolderInput.value = "";
+      elFallbackFolderInput.click();
+    }
+  });
+  elFallbackFolderInput?.addEventListener("change", () => {
+    const files = elFallbackFolderInput.files;
+    if (!files || !files.length) return;
+    const rel = files[0].webkitRelativePath || "";
+    const topFolder = sanitizeLocalName(rel.split("/")[0] || "");
+    if (topFolder) {
+      if (elInputDriveDest) elInputDriveDest.value = topFolder;
+      showToast(`Đã lấy tên thư mục "${topFolder}" làm danh mục lưu.`);
+    }
+  });
   elBtnRestoreLocalFolder?.addEventListener("click", async () => {
     if (!storedDirHandle) return;
-    const ok = await ensureDirPermission(storedDirHandle);
-    if (ok) {
-      localDirHandle = storedDirHandle;
-      updateLocalFolderUi();
-      showToast(`Đã kết nối lại thư mục "${localDirHandle.name}".`);
-    } else {
-      showToast("Không được cấp quyền ghi. Hãy bấm Chọn Thư Mục lại.");
+    try {
+      const ok = await ensureDirPermission(storedDirHandle);
+      if (ok) {
+        localDirHandle = storedDirHandle;
+        updateLocalFolderUi();
+        showToast(`Đã kết nối lại thư mục "${localDirHandle.name}".`);
+      } else {
+        showToast("Không được cấp quyền ghi. Hãy bấm Chọn Thư Mục lại.");
+      }
+    } catch (err) {
+      if (err && err.name === "SecurityError") {
+        showLocalFolderNotice(
+          "Trình duyệt yêu cầu mở ở tab riêng để khôi phục quyền ghi vào thư mục đã nhớ.",
+          true
+        );
+      } else {
+        showToast("Hãy bấm Chọn Thư Mục để chọn lại.");
+      }
     }
   });
   elBtnClearLocalFolder?.addEventListener("click", async () => {
