@@ -1,0 +1,24 @@
+{
+  "name": "thu-vien-pdf-kho-link-tai",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web app tổng hợp, quét và tải PDF/EPUB/Audio từ Google Docs, Google Sheets, Google Drive và dilib.vn chạy trực tiếp trên host.",
+  "scripts": {
+    "dev": "tsx server.ts",
+    "start": "tsx server.ts",
+    "build": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@types/archiver": "^8.0.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "archiver": "^8.0.0",
+    "cheerio": "^1.2.0",
+    "express": "^5.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  },
+  "devDependencies": {}
+}

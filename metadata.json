@@ -1,0 +1,5 @@
+{
+  "name": "Thư Viện PDF - Kho Link Tải",
+  "description": "Ứng dụng web quét và tải trực tiếp tài liệu PDF, EPUB, Audio từ bảng Google Docs, Google Sheets, thư mục/file Google Drive và dilib.vn chạy trực tiếp trên host.",
+  "requestFramePermissions": []
+}
